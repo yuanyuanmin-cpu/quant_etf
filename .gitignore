@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data stays on Windows under D:\Quant\data, not in the WSL code repo.
+data/
+raw/
+processed/
+cache/
+outputs/
+research_outputs/
