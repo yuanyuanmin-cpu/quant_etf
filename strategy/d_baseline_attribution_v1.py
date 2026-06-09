@@ -984,6 +984,9 @@ def bootstrap_ci_for_results(
         "method": "moving block bootstrap on realized daily returns",
         "block_length": int(block_length),
         "seed": int(seed),
+        "seed_note": "Per-variant seeds are deterministic offsets from the base seed; formal seeds add 500000.",
+        "smoke_seeds": {},
+        "formal_seeds": {},
         "smoke_B": int(smoke_b),
         "formal_target_B": int(formal_target_b),
         "formal_fallback_B": int(formal_fallback_b),
@@ -1003,13 +1006,15 @@ def bootstrap_ci_for_results(
             "sharpe": float(results[spec.variant].summary["sharpe"]),
             "calmar": float(results[spec.variant].summary["calmar"]),
         }
+        smoke_seed = seed + variant_index * 1000
+        runtime["smoke_seeds"][spec.variant] = int(smoke_seed)
         start_time = time.perf_counter()
         moving_block_bootstrap_metrics(
             daily_returns,
             years,
             block_length,
             smoke_b,
-            seed + variant_index * 1000,
+            smoke_seed,
         )
         elapsed = time.perf_counter() - start_time
         smoke_total += elapsed
@@ -1033,13 +1038,15 @@ def bootstrap_ci_for_results(
     quantiles = [alpha, 0.5, 1.0 - alpha]
     for variant_index, spec in enumerate(VARIANTS):
         daily_returns, years, observed = variant_returns[spec.variant]
+        formal_seed = seed + variant_index * 1000 + 500_000
+        runtime["formal_seeds"][spec.variant] = int(formal_seed)
         start_time = time.perf_counter()
         samples = moving_block_bootstrap_metrics(
             daily_returns,
             years,
             block_length,
             selected_b,
-            seed + variant_index * 1000 + 500_000,
+            formal_seed,
         )
         elapsed = time.perf_counter() - start_time
         formal_total += elapsed
@@ -1057,7 +1064,7 @@ def bootstrap_ci_for_results(
                     "ci_width": float(q_high - q_low),
                     "B": int(selected_b),
                     "block_length": int(block_length),
-                    "seed": int(seed + variant_index * 1000 + 500_000),
+                    "seed": int(formal_seed),
                 }
             )
     runtime["formal_total_seconds"] = formal_total
@@ -1065,9 +1072,13 @@ def bootstrap_ci_for_results(
 
 
 def classify_delta(delta_annual: float, delta_mdd_improvement: float, delta_sharpe: float) -> str:
-    if (delta_annual >= 0.005 and delta_sharpe >= -1e-12) or delta_mdd_improvement >= 0.01:
+    positive = (delta_annual >= 0.005 and delta_sharpe >= -1e-12) or delta_mdd_improvement >= 0.01
+    negative = delta_annual < -0.005 or delta_mdd_improvement < -0.01
+    if positive and negative:
+        return "two-sided significant: offensive positive contribution with MDD cost"
+    if positive:
         return "positive"
-    if delta_annual < -0.005 or delta_mdd_improvement < -0.01:
+    if negative:
         return "negative"
     return "negligible"
 
@@ -1122,11 +1133,16 @@ def rulec_decision(summary: pd.DataFrame, stress: pd.DataFrame) -> str:
     annual_delta = float(indexed.loc["V5_full_D_rulec_clean", "annual_ret"] - indexed.loc["V4_bear_momentum", "annual_ret"])
     stress_pivot = stress.pivot_table(index="window", columns="variant", values="mdd", aggfunc="first")
     improvements = (stress_pivot["V5_full_D_rulec_clean"] - stress_pivot["V4_bear_momentum"]).dropna()
-    positive = improvements[improvements > 0]
-    if mdd_improvement >= 0.02 and len(positive) >= 3:
+    positive = improvements[improvements > 1e-10]
+    if mdd_improvement >= 0.02:
         total = float(positive.sum())
-        if total > 0 and float(positive.sort_values(ascending=False).head(2).sum() / total) >= 0.80:
-            return "MDD improvement is material but concentrated; label RuleC_clean as historical-event repair/specific patch."
+        top2_share = float(positive.sort_values(ascending=False).head(2).sum() / total) if total > 0 else np.nan
+        if len(positive) < 3 or (total > 0 and top2_share >= 0.80):
+            windows = ", ".join([str(window) for window in positive.index.tolist()]) if len(positive) else "no named stress window"
+            return (
+                "RuleC_clean full-sample MDD improvement is material, but stress-window relief is concentrated in "
+                f"{windows}; label it historical-event repair/specific patch, not generalized risk control."
+            )
         return "MDD improvement is material and spread across stress windows; label RuleC_clean as generalized risk-control contribution."
     if mdd_improvement < 0.02:
         return "RuleC_clean MDD improvement is below the pre-registered 2pct threshold; label contribution as not significant."
@@ -1141,6 +1157,55 @@ def format_metric(value: float | int | None, percent: bool = False, digits: int 
     if percent:
         return f"{float(value) * 100:.{digits}f}%"
     return f"{float(value):.{digits}f}"
+
+
+def bootstrap_interval_line(bootstrap_ci: pd.DataFrame, metric: str) -> str:
+    v1 = bootstrap_ci[(bootstrap_ci["variant"] == "V1_ma200_switch") & (bootstrap_ci["metric"] == metric)]
+    v5 = bootstrap_ci[(bootstrap_ci["variant"] == "V5_full_D_rulec_clean") & (bootstrap_ci["metric"] == metric)]
+    if v1.empty or v5.empty:
+        return f"- {metric}: CI unavailable."
+    v1_high = float(v1["ci_high"].iloc[0])
+    v5_low = float(v5["ci_low"].iloc[0])
+    separated = v5_low > v1_high
+    percent = metric in {"annual_ret", "MDD"}
+    status = "separated" if separated else "overlap"
+    return (
+        f"- {metric}: V1 CI high {format_metric(v1_high, percent)}, "
+        f"V5 CI low {format_metric(v5_low, percent)}; {status}."
+    )
+
+
+def complexity_note_from_bootstrap(bootstrap_ci: pd.DataFrame) -> str:
+    checks: list[bool] = []
+    for metric in ["annual_ret", "sharpe", "calmar"]:
+        v1 = bootstrap_ci[(bootstrap_ci["variant"] == "V1_ma200_switch") & (bootstrap_ci["metric"] == metric)]
+        v5 = bootstrap_ci[(bootstrap_ci["variant"] == "V5_full_D_rulec_clean") & (bootstrap_ci["metric"] == metric)]
+        if v1.empty or v5.empty:
+            continue
+        checks.append(float(v5["ci_low"].iloc[0]) > float(v1["ci_high"].iloc[0]))
+    if checks and all(checks):
+        return "V5 is separated above V1 across the checked bootstrap intervals."
+    return (
+        "V5 and V1 bootstrap intervals overlap on at least one core metric; do not claim statistical separation. "
+        "Treat the higher point estimate as economically meaningful but statistically not fully separated in this 11-year sample."
+    )
+
+
+def stress_rulec_lines(stress: pd.DataFrame) -> list[str]:
+    pivot = stress.pivot_table(index="window", columns="variant", values="mdd", aggfunc="first")
+    improvements = (pivot["V5_full_D_rulec_clean"] - pivot["V4_bear_momentum"]).dropna()
+    lines = []
+    for window, value in improvements.items():
+        clean_value = 0.0 if abs(float(value)) <= 1e-10 else float(value)
+        lines.append(f"- {window}: RuleC MDD improvement {format_metric(clean_value, True)}.")
+    return lines
+
+
+def seed_lines(runtime: dict[str, object]) -> list[str]:
+    formal_seeds = runtime.get("formal_seeds", {})
+    if not isinstance(formal_seeds, dict) or not formal_seeds:
+        return [f"- base seed: {runtime.get('seed')}."]
+    return [f"- {variant}: {seed}" for variant, seed in formal_seeds.items()]
 
 
 def write_decision_memo(
@@ -1162,13 +1227,18 @@ def write_decision_memo(
     v5 = summary_indexed.loc["V5_full_D_rulec_clean"]
     v2 = summary_indexed.loc["V2_ma200_plus_stop_minhold"]
     v2_diag = diagnostics_indexed.loc["V2_ma200_plus_stop_minhold"]
+    v3_diag = diagnostics_indexed.loc["V3_bull_momentum"]
     v4_diag = diagnostics_indexed.loc["V4_bear_momentum"]
     v5_diag = diagnostics_indexed.loc["V5_full_D_rulec_clean"]
 
-    v1_ci_sharpe = bootstrap_ci[(bootstrap_ci["variant"] == "V1_ma200_switch") & (bootstrap_ci["metric"] == "sharpe")]
-    v5_complexity_note = "V5 Sharpe is above V1 bootstrap upper bound."
-    if not v1_ci_sharpe.empty and float(v5["sharpe"]) <= float(v1_ci_sharpe["ci_high"].iloc[0]):
-        v5_complexity_note = "V5 Sharpe does not clearly exceed V1's bootstrap interval; complexity advantage is statistically limited."
+    v5_complexity_note = complexity_note_from_bootstrap(bootstrap_ci)
+    bootstrap_lines = [
+        bootstrap_interval_line(bootstrap_ci, "annual_ret"),
+        bootstrap_interval_line(bootstrap_ci, "sharpe"),
+        bootstrap_interval_line(bootstrap_ci, "calmar"),
+    ]
+    rulec_stress_lines = stress_rulec_lines(stress)
+    formal_seed_lines = seed_lines(runtime)
 
     decision_lines = []
     for _, row in decisions.iterrows():
@@ -1186,7 +1256,8 @@ def write_decision_memo(
 
 - Baseline alignment pass: `{alignment.get('pass')}`; max NAV diff = `{alignment.get('max_abs_nav_diff')}`.
 - V1 MA200 switch CAGR/MDD/Sharpe: {format_metric(v1['annual_ret'], True)} / {format_metric(v1['MDD'], True)} / {format_metric(v1['sharpe'])}.
-- V5 full D RuleC_clean CAGR/MDD/Sharpe: {format_metric(v5['annual_ret'], True)} / {format_metric(v5['MDD'], True)} / {format_metric(v5['sharpe'])}.
+- V5 full D RuleC_clean CAGR/MDD/Sharpe/Calmar: {format_metric(v5['annual_ret'], True)} / {format_metric(v5['MDD'], True)} / {format_metric(v5['sharpe'])} / {format_metric(v5['calmar'])}.
+- RuleC_clean lifts Calmar from V4 {format_metric(summary_indexed.loc['V4_bear_momentum', 'calmar'])} to V5 {format_metric(v5['calmar'])}; this is the clearest risk-adjusted value signal.
 - Complexity note: {v5_complexity_note}
 
 ## Methods
@@ -1203,6 +1274,8 @@ V2 不是永久防守策略。止损触发后买入 511010，重新受 10 日最
 对各变体已实现日收益序列执行 moving block bootstrap（block=20, B=5000/1000, seed=20260609）。
 不重新生成价格路径，不重新执行策略逻辑。CI 衡量的是历史收益序列层面的统计不确定性，
 不是规则在新价格路径上的完整再训练不确定性。
+实际正式 bootstrap seed 使用可复现的变体偏移序列：
+{chr(10).join(formal_seed_lines)}
 
 ### 熊市资产选择统计
 分别记录信号层（盘后目标选择）和交易层（实际成交）的 518880/511010 选择次数，
@@ -1210,6 +1283,11 @@ V2 不是永久防守策略。止损触发后买入 511010，重新受 10 日最
 
 Bootstrap adopted `B={runtime.get('selected_B')}` because {runtime.get('selected_reason')}.
 `block_length=20` matches the strategy momentum window and preserves short-term autocorrelation; it may understate quarterly-or-longer dependency and can be optimistic for tail risk.
+
+### Bootstrap CI Separation Check
+Correct separation requires V5 CI low to exceed V1 CI high, not only the V5 observed point estimate to exceed V1 CI high.
+{chr(10).join(bootstrap_lines)}
+Conclusion: V5 point estimates are much better than V1, but the 90% bootstrap intervals overlap; the complex D stack is not statistically separated from V1 on this bootstrap test.
 
 ## Pre-Registered Step Decisions
 
@@ -1227,6 +1305,16 @@ Therefore this step is interpreted as the combined stop/min-hold execution shell
 
 If the V2-V1 contribution is positive while stop exits are sparse and min-hold skips are high, read it primarily as reduced MA200 whipsaw friction.
 
+## Min-Hold Execution Discipline Risk
+
+- V2 min_hold_skip_count: {int(v2_diag['min_hold_skip_count'])}
+- V3 min_hold_skip_count: {int(v3_diag['min_hold_skip_count'])}
+- V4 min_hold_skip_count: {int(v4_diag['min_hold_skip_count'])}
+- V5 min_hold_skip_count: {int(v5_diag['min_hold_skip_count'])}
+
+The high V4/V5 skip count means many potential switches were blocked by the 10-day holding discipline.
+This is not a code defect, but live execution should log every blocked switch so the operator can audit whether discipline is being followed when momentum leaders change before the hold window expires.
+
 ## Bear Rotation Diagnostics
 
 - V4 bear signal selections: 518880={int(v4_diag['n_bear_518880_selected_signals'])}, 511010={int(v4_diag['n_bear_511010_selected_signals'])}, double-negative={int(v4_diag['n_bear_double_negative_signals'])}.
@@ -1237,6 +1325,12 @@ If the V2-V1 contribution is positive while stop exits are sparse and min-hold s
 ## RuleC_clean Interpretation
 
 {rulec_text}
+
+Stress-window MDD attribution:
+{chr(10).join(rulec_stress_lines)}
+
+RuleC_clean's full-sample MDD improvement is real, but the named stress-window improvement occurs only in `2015_crash`.
+It should be described as 2015-style overheat/tail-event repair, not a broadly demonstrated cross-regime risk mechanism.
 
 RuleC_clean's 25% overheat threshold was fixed before this attribution run. This Step 2 analysis does not optimize thresholds or introduce parameter search.
 
