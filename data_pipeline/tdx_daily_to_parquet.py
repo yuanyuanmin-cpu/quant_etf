@@ -19,6 +19,8 @@ except ModuleNotFoundError:  # pragma: no cover - supports direct script reuse
     DEFAULT_TDX_ROOT = Path("/mnt/d/new_tdx/vipdoc")
     TDX_DAILY_DIR = Path("/mnt/d/Quant/data/processed/tdx_daily")
 
+from data_pipeline.price_adjustments import adjustment_log_columns, apply_price_adjustments
+
 DEFAULT_OUTPUT_DIR = TDX_DAILY_DIR
 RECORD_SIZE = 32
 
@@ -152,6 +154,7 @@ def export_codes(
 ) -> pd.DataFrame:
     output_dir.mkdir(parents=True, exist_ok=True)
     summaries: list[dict[str, object]] = []
+    adjustment_logs: list[pd.DataFrame] = []
 
     for raw_code in codes:
         code_market, code = split_market_code(raw_code)
@@ -167,12 +170,20 @@ def export_codes(
                     "end": "",
                     "last_close": np.nan,
                     "price_divisor": get_price_divisor(code, explicit=price_divisor),
+                    "price_adjustment_count": 0,
+                    "price_adjustment_status": "",
                     "source": str(day_file),
                     "output": "",
                     "status": "empty",
                 }
             )
             continue
+
+        df, adjustment_log = apply_price_adjustments(df, code)
+        if not adjustment_log.empty:
+            adjustment_logs.append(adjustment_log)
+        applied_adjustments = int((adjustment_log["status"] == "applied").sum()) if not adjustment_log.empty else 0
+        adjustment_status = ";".join(adjustment_log["status"].astype(str).tolist()) if not adjustment_log.empty else ""
 
         df.insert(0, "market", found_market)
         df.insert(1, "code", code)
@@ -187,6 +198,8 @@ def export_codes(
                 "end": df["date"].max().date().isoformat(),
                 "last_close": float(df["close"].iloc[-1]),
                 "price_divisor": get_price_divisor(code, explicit=price_divisor),
+                "price_adjustment_count": applied_adjustments,
+                "price_adjustment_status": adjustment_status,
                 "source": str(day_file),
                 "output": str(output_file),
                 "status": "ok",
@@ -195,6 +208,11 @@ def export_codes(
 
     summary = pd.DataFrame(summaries)
     summary.to_csv(output_dir / "tdx_export_summary.csv", index=False, encoding="utf-8")
+    if adjustment_logs:
+        adjustments = pd.concat(adjustment_logs, ignore_index=True)
+    else:
+        adjustments = pd.DataFrame(columns=adjustment_log_columns())
+    adjustments.to_csv(output_dir / "tdx_price_adjustments.csv", index=False, encoding="utf-8")
     return summary
 
 

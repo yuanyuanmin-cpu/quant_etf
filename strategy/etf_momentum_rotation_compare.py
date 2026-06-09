@@ -197,7 +197,8 @@ def run_variant_d(
     trade_rows: list[dict[str, object]] = []
     nav_rows: list[dict[str, object]] = []
     last_mode: str | None = None
-    daily_stop_events: list[pd.Timestamp] = []
+    daily_stop_signal_events: list[pd.Timestamp] = []
+    daily_stop_entry_day_exempt_events: list[pd.Timestamp] = []
     min_hold_skips = 0
     cooldown_until_idx: int | None = None
     cooldown_entry_count = 0
@@ -319,11 +320,14 @@ def run_variant_d(
                 prev_date = close.index[prev_idx]
                 holding_ret = float(close.loc[date, open_trade.code] / close.loc[prev_date, open_trade.code] - 1.0)
                 if holding_ret <= DAILY_STOP:
-                    bear_target = choose_bear_target(date, momentum)
-                    if bear_target is not None:
-                        daily_stop_events.append(date)
-                        pending = PendingOrderD(date, bear_target, "bear", "daily_stop")
-                        triggered_stop = True
+                    if idx == open_trade.entry_idx:
+                        daily_stop_entry_day_exempt_events.append(date)
+                    else:
+                        bear_target = choose_bear_target(date, momentum)
+                        if bear_target is not None:
+                            daily_stop_signal_events.append(date)
+                            pending = PendingOrderD(date, bear_target, "bear", "daily_stop")
+                            triggered_stop = True
 
         if not triggered_stop:
             target, target_mode = choose_target(date, market_mode, momentum)
@@ -384,9 +388,18 @@ def run_variant_d(
     check_t1_constraint(trades[trades["exit_reason"] != "end_of_backtest"].copy())
     summary = performance_summary(nav, trades, initial_capital)
     annual = annual_returns(nav, trades)
+    daily_stop_mask = trades["exit_reason"] == "daily_stop"
+    daily_stop_exit_dates = pd.to_datetime(trades.loc[daily_stop_mask, "exit_date"], errors="coerce")
+    daily_stop_exit_count = int(daily_stop_mask.sum())
     key_stats = {
-        "daily_stop_count": int(len(daily_stop_events)),
-        "daily_stop_count_2015": int(sum(pd.Timestamp(value).year == 2015 for value in daily_stop_events)),
+        "daily_stop_count": daily_stop_exit_count,
+        "daily_stop_count_2015": int((daily_stop_exit_dates.dt.year == 2015).sum()),
+        "daily_stop_exit_count": daily_stop_exit_count,
+        "daily_stop_exit_count_2015": int((daily_stop_exit_dates.dt.year == 2015).sum()),
+        "daily_stop_signal_count": int(len(daily_stop_signal_events)),
+        "daily_stop_signal_count_2015": int(sum(pd.Timestamp(value).year == 2015 for value in daily_stop_signal_events)),
+        "daily_stop_entry_day_exempt_count": int(len(daily_stop_entry_day_exempt_events)),
+        "daily_stop_entry_day_exempt_count_2015": int(sum(pd.Timestamp(value).year == 2015 for value in daily_stop_entry_day_exempt_events)),
         "min_hold_skip_count": int(min_hold_skips),
         "cooldown_days": int(cooldown_days),
         "cooldown_entry_count": int(cooldown_entry_count),
@@ -529,10 +542,10 @@ def run_version_d_only(args: argparse.Namespace, open_panel: pd.DataFrame, close
     d_2023_trades = int((d_entry_dates.dt.year == 2023).sum())
     key_stats.update(
         {
-            "daily_stop_signal_count": key_stats["daily_stop_count"],
-            "daily_stop_signal_count_2015": key_stats["daily_stop_count_2015"],
             "daily_stop_count": int(daily_stop_mask.sum()),
             "daily_stop_count_2015": int((d_exit_dates[daily_stop_mask].dt.year == 2015).sum()),
+            "daily_stop_exit_count": int(daily_stop_mask.sum()),
+            "daily_stop_exit_count_2015": int((d_exit_dates[daily_stop_mask].dt.year == 2015).sum()),
             "trades_2023": d_2023_trades,
             "mdd_2015": yearly_mdd(nav_d, 2015),
             "version_a_trades_2023": int((pd.to_datetime(trades_a["entry_date"], errors="coerce").dt.year == 2023).sum()),
@@ -554,8 +567,9 @@ def run_version_d_only(args: argparse.Namespace, open_panel: pd.DataFrame, close
     print("\n=== 年度收益对比 ===")
     print(annual_show.to_string(index=False))
     print("\n=== 版本D关键统计 ===")
-    print(f"单日止损触发次数：{key_stats['daily_stop_count']}次（其中2015年{key_stats['daily_stop_count_2015']}次）")
+    print(f"单日止损退出次数：{key_stats['daily_stop_exit_count']}次（其中2015年{key_stats['daily_stop_exit_count_2015']}次）")
     print(f"单日止损信号次数：{key_stats['daily_stop_signal_count']}次（其中2015年{key_stats['daily_stop_signal_count_2015']}次）")
+    print(f"建仓日止损豁免次数：{key_stats['daily_stop_entry_day_exempt_count']}次（其中2015年{key_stats['daily_stop_entry_day_exempt_count_2015']}次）")
     print(f"因min_hold_days跳过的信号次数：{key_stats['min_hold_skip_count']}次")
     print(f"2023年交易次数：{key_stats['trades_2023']}（版本A是{key_stats['version_a_trades_2023']}次）")
     print(f"2015年最大回撤：{pct(key_stats['mdd_2015'])}（版本A是{pct(key_stats['version_a_mdd_2015'])}）")
@@ -598,8 +612,12 @@ def enriched_key_stats(
         "cooldown_days": int(key_stats.get("cooldown_days", 0)),
         "daily_stop_count": int(daily_stop_mask.sum()),
         "daily_stop_count_2015": int((exit_dates[daily_stop_mask].dt.year == 2015).sum()),
-        "daily_stop_signal_count": int(key_stats.get("daily_stop_count", 0)),
-        "daily_stop_signal_count_2015": int(key_stats.get("daily_stop_count_2015", 0)),
+        "daily_stop_exit_count": int(daily_stop_mask.sum()),
+        "daily_stop_exit_count_2015": int((exit_dates[daily_stop_mask].dt.year == 2015).sum()),
+        "daily_stop_signal_count": int(key_stats.get("daily_stop_signal_count", 0)),
+        "daily_stop_signal_count_2015": int(key_stats.get("daily_stop_signal_count_2015", 0)),
+        "daily_stop_entry_day_exempt_count": int(key_stats.get("daily_stop_entry_day_exempt_count", 0)),
+        "daily_stop_entry_day_exempt_count_2015": int(key_stats.get("daily_stop_entry_day_exempt_count_2015", 0)),
         "cooldown_entry_count": int(key_stats.get("cooldown_entry_count", 0)),
         "min_hold_skip_count": int(key_stats.get("min_hold_skip_count", 0)),
         "trades_2023": int((entry_dates.dt.year == 2023).sum()),
