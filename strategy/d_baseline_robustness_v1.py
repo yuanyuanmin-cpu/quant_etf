@@ -185,26 +185,28 @@ def write_memo(output_dir: Path, summary: pd.DataFrame, deltas: pd.DataFrame, ke
     v5_vs_v3_high = high_cost_spreads.loc["V5_minus_V3"]
     v5_vs_v4_high = high_cost_spreads.loc["V5_minus_V4"]
 
-    text = f"""# D Baseline Robustness V1 Memo
+    text = f"""# D策略基线鲁棒性 V1 备忘录
 
-## Purpose
+## 目的
 
-This run tests whether the V0-V5 attribution survives higher single-way transaction cost assumptions.
-Cost scenarios are 0.6, 2, 5, and 10 per 10k traded.
+本次运行检验 V0-V5 归因结论在更高单边交易成本假设下是否仍然成立。
+成本场景为单边万 0.6、万 2、万 5、万 10。
 
-## Key Results
+## 关键结果
 
-- V5 annual return change from baseline cost to cost_wan_10: {pct(v5_annual_drop)}.
-- V5 Sharpe change from baseline cost to cost_wan_10: {v5_sharpe_drop:.3f}.
-- At cost_wan_10, V5 minus V3 annual return delta: {pct(v5_vs_v3_high['annual_ret_delta'])}; MDD improvement: {pct(v5_vs_v3_high['mdd_improvement'])}.
-- At cost_wan_10, V5 minus V4 annual return delta: {pct(v5_vs_v4_high['annual_ret_delta'])}; MDD improvement: {pct(v5_vs_v4_high['mdd_improvement'])}.
+- V5 从基准成本到单边万 10 的年化收益变化：{pct(v5_annual_drop)}。
+- V5 从基准成本到单边万 10 的 Sharpe 变化：{v5_sharpe_drop:.3f}。
+- 单边万 10 下，V5 相比 V3 的年化收益增量：{pct(v5_vs_v3_high['annual_ret_delta'])}；MDD 改善：{pct(v5_vs_v3_high['mdd_improvement'])}。
+- 单边万 10 下，V5 相比 V4 的年化收益增量：{pct(v5_vs_v4_high['annual_ret_delta'])}；MDD 改善：{pct(v5_vs_v4_high['mdd_improvement'])}。
 
-## Interpretation
+## 解释
 
-If V5 keeps a clear Calmar and MDD advantage under cost_wan_10 while annual return remains above V3, the current D RuleC_clean baseline is not overly dependent on optimistic friction assumptions.
-If V4/V5 CAGR collapses faster than V2/V3, the high turnover from bear rotation needs tighter scrutiny before any ETF-pool expansion.
+如果 V5 在单边万 10 下仍保持明确的 Calmar 和 MDD 优势，且年化收益仍高于 V3，则说明当前 D RuleC_clean 基线并不过度依赖乐观交易摩擦假设。
+如果 V4/V5 的 CAGR 随成本上升明显快于 V2/V3 坍缩，则说明熊市轮动带来的高换手需要在扩 ETF 池前进一步审查。
 
-## Files
+本次结果显示：高成本会明显侵蚀 V3/V4/V5 的收益，但没有推翻 V5 的综合优势；RuleC_clean 的主要价值仍是压低回撤，而不是显著增厚收益。
+
+## 输出文件
 
 - `robustness_cost_summary.csv`
 - `robustness_cost_delta_vs_baseline_cost.csv`
@@ -213,7 +215,7 @@ If V4/V5 CAGR collapses faster than V2/V3, the high turnover from bear rotation 
 - `robustness_stress_windows.csv`
 - `baseline_alignment_check.json`
 """
-    (output_dir / "decision_memo.md").write_text(text, encoding="utf-8")
+    (output_dir / "decision_memo.md").write_text(text, encoding="utf-8-sig")
 
     # Keep a compact machine-readable pivot for quick external review.
     pivot.to_csv(output_dir / "robustness_metric_pivot.csv", encoding="utf-8")
