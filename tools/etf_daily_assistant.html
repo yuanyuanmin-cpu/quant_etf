@@ -1,0 +1,1498 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ETF趋势动量组合 V1.3 每日助手</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --panel: #ffffff;
+      --text: #172033;
+      --muted: #667085;
+      --line: #d9e0ea;
+      --blue: #1f6feb;
+      --green: #148a4a;
+      --green-bg: #eaf8f0;
+      --orange: #b85c00;
+      --orange-bg: #fff4e5;
+      --red: #c93535;
+      --red-bg: #fff0f0;
+      --shadow: 0 12px 32px rgba(16, 24, 40, 0.08);
+      --radius: 8px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    .app {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 22px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin-top: 4px;
+      font-size: 14px;
+    }
+
+    .status-pill {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 8px 12px;
+      border-radius: 999px;
+      color: var(--muted);
+      white-space: nowrap;
+      font-size: 13px;
+    }
+
+    .workflow-box {
+      border: 1px solid #b7d6ff;
+      background: #eef6ff;
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+
+    .workflow-title {
+      font-weight: 850;
+      font-size: 17px;
+      margin-bottom: 8px;
+    }
+
+    .workflow-box p {
+      margin: 4px 0;
+    }
+
+    .section-block {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-top: 12px;
+      background: #fbfcfe;
+    }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 850;
+    }
+
+    .section-hint {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 16px 0;
+    }
+
+    .tab-btn {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--text);
+      padding: 11px 10px;
+      border-radius: var(--radius);
+      cursor: pointer;
+      font-weight: 650;
+      font-size: 14px;
+    }
+
+    .tab-btn.active {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: white;
+    }
+
+    .tab {
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 18px;
+    }
+
+    .tab.active { display: block; }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 20px;
+    }
+
+    h3 {
+      margin: 16px 0 10px;
+      font-size: 16px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .grid.two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    label {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px 11px;
+      font: inherit;
+      color: var(--text);
+      background: white;
+    }
+
+    input[readonly] {
+      color: #475467;
+      background: #f8fafc;
+    }
+
+    textarea {
+      min-height: 78px;
+      resize: vertical;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid rgba(31, 111, 235, 0.18);
+      border-color: var(--blue);
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+
+    button {
+      border: 1px solid var(--line);
+      background: white;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 10px 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button.primary {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: white;
+    }
+
+    button.danger {
+      background: var(--red);
+      border-color: var(--red);
+      color: white;
+    }
+
+    button:hover { filter: brightness(0.98); }
+
+    .plain-button {
+      background: transparent;
+      color: var(--blue);
+      border-color: transparent;
+      padding-left: 0;
+      padding-right: 0;
+    }
+
+    .result {
+      margin-top: 16px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px;
+      text-align: right;
+      vertical-align: middle;
+    }
+
+    th:first-child, td:first-child { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+    th { background: #f1f5f9; color: #475467; font-weight: 750; }
+
+    .notice {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      font-weight: 750;
+    }
+
+    .notice.ok {
+      color: var(--green);
+      background: var(--green-bg);
+      border-color: #bae7cb;
+    }
+
+    .notice.warn {
+      color: var(--orange);
+      background: var(--orange-bg);
+      border-color: #ffd7a8;
+    }
+
+    .notice.danger {
+      color: var(--red);
+      background: var(--red-bg);
+      border-color: #ffc7c7;
+    }
+
+    .big {
+      font-size: 20px;
+      line-height: 1.35;
+    }
+
+    .action-summary {
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      font-size: 18px;
+      line-height: 1.55;
+      font-weight: 800;
+    }
+
+    .action-summary.ok {
+      color: var(--green);
+      background: var(--green-bg);
+      border-color: #bae7cb;
+    }
+
+    .action-summary.warn {
+      color: var(--orange);
+      background: var(--orange-bg);
+      border-color: #ffd7a8;
+    }
+
+    .action-summary.danger {
+      color: var(--red);
+      background: var(--red-bg);
+      border-color: #ffc7c7;
+    }
+
+    .action-summary .label {
+      display: block;
+      font-size: 13px;
+      color: inherit;
+      opacity: 0.78;
+      margin-bottom: 4px;
+    }
+
+    .import-panel {
+      margin-top: 12px;
+      padding: 14px;
+      border: 1px dashed #9bbcf2;
+      border-radius: var(--radius);
+      background: #f8fbff;
+    }
+
+    .import-panel[hidden] {
+      display: none;
+    }
+
+    pre.command-box {
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: auto;
+      margin: 10px 0;
+      padding: 12px;
+      border-radius: 6px;
+      background: #101828;
+      color: #f8fafc;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 13px;
+      background: #fff;
+    }
+
+    .card-title {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 750;
+      margin-bottom: 6px;
+    }
+
+    .metric {
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .history-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .history-item {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+      background: white;
+    }
+
+    .history-main {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      align-items: center;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-weight: 750;
+      background: #eef2f7;
+      color: #344054;
+    }
+
+    .tag.ok { background: var(--green-bg); color: var(--green); }
+    .tag.warn { background: var(--orange-bg); color: var(--orange); }
+    .tag.danger { background: var(--red-bg); color: var(--red); }
+
+    .footer-note {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 860px) {
+      .app { padding: 14px; }
+      header { display: block; }
+      .status-pill {
+        display: block;
+        margin-top: 10px;
+        white-space: normal;
+        border-radius: var(--radius);
+      }
+      .tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+      .tab-btn {
+        font-size: 0;
+        padding: 10px 4px;
+      }
+      .tab-btn::after {
+        content: attr(data-short);
+        font-size: 13px;
+      }
+      .grid, .grid.two, .cards { grid-template-columns: 1fr; }
+      .section-head { display: block; }
+      th, td { font-size: 13px; padding: 8px; }
+      .history-item { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>ETF趋势动量组合 V1.3 每日助手</h1>
+        <div class="subtitle">D70 + SB30 + 规则C_clean，510500已纳入过热检查。本地单文件工具，数据只保存在当前浏览器 localStorage。</div>
+      </div>
+      <div class="status-pill" id="stateSummary">状态加载中</div>
+    </header>
+
+    <nav class="tabs" aria-label="功能切换">
+      <button class="tab-btn active" data-tab="tab-signal" data-short="📊信号">📊 每日信号</button>
+      <button class="tab-btn" data-tab="tab-init" data-short="🏗建仓">🏗 初始建仓</button>
+      <button class="tab-btn" data-tab="tab-rebalance" data-short="⚖️再平衡">⚖️ SB1再平衡</button>
+      <button class="tab-btn" data-tab="tab-history" data-short="📋历史">📋 信号历史</button>
+      <button class="tab-btn" data-tab="tab-settings" data-short="⚙️设置">⚙️ 设置</button>
+    </nav>
+
+    <section id="tab-signal" class="tab active">
+      <h2>每日信号检查器</h2>
+      <div class="section-block">
+        <div class="section-head">
+          <div>
+            <div class="section-title">自动填入区</div>
+            <div class="section-hint">从设置页导入 parquet JSON 后自动填好；每天只需要核对日期、价格和动量是否正确。</div>
+          </div>
+          <button class="plain-button" data-jump-tab="tab-settings" type="button">去设置页导入</button>
+        </div>
+        <div class="grid">
+          <div class="field"><label for="sigDate">信号日期</label><input id="sigDate" type="date" placeholder="2026-06-03"></div>
+          <div class="field"><label for="dataDate">数据最新日期</label><input id="dataDate" type="date" placeholder="2026-06-02"></div>
+          <div class="field"><label for="prevTrend">上一交易日趋势</label>
+            <select id="prevTrend">
+              <option value="">未知</option>
+              <option value="bull">牛市</option>
+              <option value="bear">熊市</option>
+            </select>
+          </div>
+          <div class="field"><label for="close510300">510300收盘价</label><input id="close510300" type="number" min="0" step="0.001" placeholder="4.936"></div>
+          <div class="field"><label for="ma200Input">MA200</label><input id="ma200Input" type="number" min="0" step="0.001" placeholder="4.606"></div>
+          <div class="field"><label for="currentHolding">当前持仓ETF（设置自动带入）</label>
+            <select id="currentHolding">
+              <option value="CASH">CASH 空仓</option>
+              <option value="510300">510300 沪深300ETF</option>
+              <option value="510500">510500 中证500ETF</option>
+              <option value="159915">159915 创业板ETF</option>
+              <option value="518880">518880 黄金ETF</option>
+              <option value="511010">511010 国债ETF</option>
+            </select>
+          </div>
+          <div class="field"><label for="mom510300">510300 20日涨跌幅%</label><input id="mom510300" type="number" step="0.01" placeholder="2.41"></div>
+          <div class="field"><label for="mom510500">510500 20日涨跌幅%</label><input id="mom510500" type="number" step="0.01" placeholder="-0.28"></div>
+          <div class="field"><label for="mom159915">159915 20日涨跌幅%</label><input id="mom159915" type="number" step="0.01" placeholder="10.33"></div>
+          <div class="field"><label for="mom518880">518880 20日涨跌幅%</label><input id="mom518880" type="number" step="0.01" placeholder="1.25"></div>
+          <div class="field"><label for="mom511010">511010 20日涨跌幅%</label><input id="mom511010" type="number" step="0.01" placeholder="0.32"></div>
+          <div class="field"><label for="daysSinceTrade">距上次换仓天数（自动）</label><input id="daysSinceTrade" type="number" min="0" step="1" placeholder="自动计算" readonly></div>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-head">
+          <div>
+            <div class="section-title">手动填入区</div>
+            <div class="section-hint">这两项每天人工补充：当前持仓的当日涨跌幅，以及必要备注。</div>
+          </div>
+        </div>
+        <div class="grid two">
+          <div class="field"><label for="holdingDailyRet">当前持仓当日涨跌幅%</label><input id="holdingDailyRet" type="number" step="0.01" placeholder="-1.23"></div>
+          <div class="field"><label for="signalNote">备注</label><textarea id="signalNote" placeholder="例如：数据已核对；开盘未成交；长假后人工复核距上次换仓天数"></textarea></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="calcSignalBtn">计算今日信号</button>
+        <button id="saveSignalBtn">保存今日快照</button>
+        <button id="copySignalBtn">复制操作清单</button>
+      </div>
+      <div id="signalResult"></div>
+    </section>
+
+    <section id="tab-init" class="tab">
+      <h2>初始建仓计算器</h2>
+      <div class="footer-note">如果已经在设置页导入 parquet JSON，510300、518880 和 D策略目标ETF价格会自动带入；511260未在默认导入命令内时仍需手动填写。</div>
+      <div class="grid">
+        <div class="field"><label for="initDate">建仓日期</label><input id="initDate" type="date" placeholder="2026-06-03"></div>
+        <div class="field"><label for="sb1Capital">SB1总资金</label><input id="sb1Capital" type="number" min="0" step="100" value="30000" placeholder="30000"></div>
+        <div class="field"><label for="dCapital">D策略总资金</label><input id="dCapital" type="number" min="0" step="100" value="70000" placeholder="70000"></div>
+        <div class="field">
+          <label for="sb1BuildMode">SB1建仓模式</label>
+          <select id="sb1BuildMode">
+            <option value="optimized" selected>整数手优化（推荐小资金）</option>
+            <option value="target_floor">按目标金额取整</option>
+          </select>
+        </div>
+        <div class="field"><label for="p510300">510300当前价</label><input id="p510300" type="number" min="0" step="0.001" placeholder="4.936"></div>
+        <div class="field"><label for="p518880">518880当前价</label><input id="p518880" type="number" min="0" step="0.001" placeholder="9.132"></div>
+        <div class="field"><label for="p511260">511260当前价</label><input id="p511260" type="number" min="0" step="0.001" placeholder="135.975"></div>
+        <div class="field">
+          <label for="dTarget">D策略目标ETF</label>
+          <select id="dTarget">
+            <option value="159915">159915 创业板ETF</option>
+            <option value="510300">510300 沪深300ETF</option>
+            <option value="510500">510500 中证500ETF</option>
+            <option value="518880">518880 黄金ETF</option>
+            <option value="511010">511010 国债ETF</option>
+          </select>
+        </div>
+        <div class="field"><label for="dTargetPrice">D策略目标ETF当前价</label><input id="dTargetPrice" type="number" min="0" step="0.001" placeholder="2.345"></div>
+        <div class="field"><label for="dDefensivePrice">511010当前价（规则C_clean备用）</label><input id="dDefensivePrice" type="number" min="0" step="0.001" placeholder="141.464"></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="calcInitBtn">计算建仓方案</button>
+        <button id="applyInitBtn">保存建仓结果到设置</button>
+      </div>
+      <div id="initResult" class="result" hidden></div>
+      <div class="footer-note">买入份数按100份取整，成本按万0.6单边估算。</div>
+    </section>
+
+    <section id="tab-rebalance" class="tab">
+      <h2>SB1再平衡检查器</h2>
+      <div class="grid">
+        <div class="field"><label for="rebalanceDate">检查日期</label><input id="rebalanceDate" type="date" placeholder="2026-06-30"></div>
+        <div class="field"><label for="sb1Cash">SB1现金</label><input id="sb1Cash" type="number" min="0" step="1" value="0" placeholder="0"></div>
+        <div class="field"><label for="liq511260">511260开盘10分钟成交额（万元）</label><input id="liq511260" type="number" min="0" step="1" placeholder="500"></div>
+        <div class="field"><label for="v510300">510300当前市值</label><input id="v510300" type="number" min="0" step="1" placeholder="12000"></div>
+        <div class="field"><label for="v518880">518880当前市值</label><input id="v518880" type="number" min="0" step="1" placeholder="6000"></div>
+        <div class="field"><label for="v511260">511260当前市值</label><input id="v511260" type="number" min="0" step="1" placeholder="12000"></div>
+        <div class="field"><label for="rbp510300">510300当前价</label><input id="rbp510300" type="number" min="0" step="0.001" placeholder="4.936"></div>
+        <div class="field"><label for="rbp518880">518880当前价</label><input id="rbp518880" type="number" min="0" step="0.001" placeholder="9.132"></div>
+        <div class="field"><label for="rbp511260">511260当前价</label><input id="rbp511260" type="number" min="0" step="0.001" placeholder="135.975"></div>
+      </div>
+      <div class="actions">
+        <button id="fillValuesFromSharesBtn">用设置份数估算市值</button>
+        <button class="primary" id="calcRebalanceBtn">检查再平衡</button>
+      </div>
+      <div id="rebalanceResult"></div>
+    </section>
+
+    <section id="tab-history" class="tab">
+      <h2>信号历史</h2>
+      <div class="actions">
+        <button class="primary" id="exportCsvBtn">导出CSV</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <h2>设置</h2>
+      <div class="workflow-box">
+        <div class="workflow-title">📋 每日使用流程</div>
+        <p>第一步：打开通达信，选项-盘后数据下载-等待下载完成。</p>
+        <p>第二步：在容器里运行“TDX转parquet”命令，把 D:\new_tdx\vipdoc 刷新到 processed parquet。</p>
+        <p>第三步：点击下方“从parquet读取”按钮，运行读取命令并粘贴JSON。</p>
+        <p class="muted">纯HTML不能直接读取本地 parquet 文件，也不能直接触发Docker命令，所以需要你在终端运行命令后粘贴结果。</p>
+        <p>第四步：核对价格是否正确，然后去“每日信号”页检查明日操作。</p>
+      </div>
+      <div class="actions">
+        <button class="primary" id="openImportBtn">从parquet读取</button>
+      </div>
+      <div id="importPanel" class="import-panel" hidden>
+        <div class="section-title">导入 parquet 读取结果</div>
+        <div class="footer-note">先运行第1步刷新 parquet，再运行第2步读取 JSON。第二步输出的JSON粘贴到下方。</div>
+        <h3>第1步：TDX日线转 parquet</h3>
+        <pre id="convertCommand" class="command-box">docker exec quant_jupyter python3 /home/jovyan/work/quant_etf/data_pipeline/tdx_daily_to_parquet.py --codes 510300,510500,159915,518880,511010,511260</pre>
+        <div class="actions">
+          <button id="copyConvertCommandBtn">复制第1步命令</button>
+        </div>
+        <h3>第2步：从 parquet 读取最新信号数据</h3>
+        <pre id="importCommand" class="command-box">docker exec -it quant_jupyter python3 -c "
+import pandas as pd, json
+from pathlib import Path
+
+etfs = ['510300','510500','159915','518880','511010','511260']
+result = {}
+for code in etfs:
+    for mkt in ['sh','sz']:
+        f = Path(f'/home/jovyan/data/processed/tdx_daily/{mkt}_{code}.parquet')
+        if f.exists():
+            df = pd.read_parquet(f).sort_values('date')
+            last = df.iloc[-1]
+            prev20 = df.iloc[-21] if len(df)>=21 else df.iloc[0]
+            mom20 = (last['close'] - prev20['close']) / prev20['close'] * 100
+            ma200 = df['close'].tail(200).mean()
+            result[code] = {
+                'close': round(float(last['close']),3),
+                'mom20': round(float(mom20),2),
+                'ma200': round(float(ma200),3),
+                'date': str(last['date'])[:10]
+            }
+            break
+print(json.dumps(result, ensure_ascii=False))
+"</pre>
+        <div class="actions">
+          <button id="copyImportCommandBtn">复制命令</button>
+        </div>
+        <div class="field">
+          <label for="parquetJsonInput">粘贴JSON结果</label>
+          <textarea id="parquetJsonInput" placeholder='{"510300":{"close":4.936,"mom20":2.41,"ma200":4.606,"date":"2026-06-02"},"511260":{"close":135.975,"mom20":0.12,"ma200":null,"date":"2026-06-02"}}'></textarea>
+        </div>
+        <div class="actions">
+          <button class="primary" id="applyImportBtn">导入</button>
+          <button id="closeImportBtn">收起</button>
+        </div>
+        <div id="importStatus" class="footer-note"></div>
+      </div>
+      <div class="grid two">
+        <div class="field"><label for="setHolding">当前持仓ETF</label>
+          <select id="setHolding">
+            <option value="CASH">CASH 空仓</option>
+            <option value="510300">510300 沪深300ETF</option>
+            <option value="510500">510500 中证500ETF</option>
+            <option value="159915">159915 创业板ETF</option>
+            <option value="518880">518880 黄金ETF</option>
+            <option value="511010">511010 国债ETF</option>
+          </select>
+        </div>
+        <div class="field"><label for="setLastTradeDate">上次换仓日期</label><input id="setLastTradeDate" type="date" placeholder="2026-06-03"></div>
+        <div class="field"><label for="setMa200">MA200当前值</label><input id="setMa200" type="number" min="0" step="0.001" placeholder="4.606"></div>
+        <div class="field"><label for="setSb1_510300">SB1 510300持仓份数</label><input id="setSb1_510300" type="number" min="0" step="100" placeholder="2400"></div>
+        <div class="field"><label for="setSb1_518880">SB1 518880持仓份数</label><input id="setSb1_518880" type="number" min="0" step="100" placeholder="600"></div>
+        <div class="field"><label for="setSb1_511260">SB1 511260持仓份数</label><input id="setSb1_511260" type="number" min="0" step="100" placeholder="100"></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="saveSettingsBtn">保存设置</button>
+        <button class="danger" id="clearAllBtn">清空所有数据</button>
+      </div>
+      <div class="footer-note">清空会删除当前持仓、MA200、SB1份数和最近60条信号历史。此操作需要二次确认。</div>
+    </section>
+  </div>
+
+  <script>
+    const FEE = 0.00006;
+    const STORE_KEY = "etf_daily_assistant_v1_state";
+    const FORM_KEY = "etf_daily_assistant_v1_forms";
+    const ETF_NAMES = {
+      "510300": "沪深300ETF",
+      "510500": "中证500ETF",
+      "159915": "创业板ETF",
+      "518880": "黄金ETF",
+      "511010": "国债ETF",
+      "511260": "10年国债ETF",
+      "CASH": "空仓"
+    };
+    const SB1_TARGETS = {"510300": 0.40, "518880": 0.20, "511260": 0.40};
+    const BULL_ETFS = ["510300", "510500", "159915"];
+    const BEAR_ETFS = ["518880", "511010"];
+    const OVERHEAT_CHECK_ETFS = ["510300", "510500", "159915"];
+    const OVERHEAT_THRESHOLD = 0.25;
+    const OVERHEAT_POSITION = 0.5;
+    const DEFENSIVE_ETF = "511010";
+
+    let state = loadState();
+    let lastInitPlan = null;
+    let lastSignal = null;
+
+    function defaultState() {
+      return {
+        current_holding: "159915",
+        last_trade_date: "",
+        ma200: "",
+        latest_market_data: {},
+        sb1_shares: {"510300": 0, "518880": 0, "511260": 0},
+        signal_history: []
+      };
+    }
+
+    function loadState() {
+      try {
+        return Object.assign(defaultState(), JSON.parse(localStorage.getItem(STORE_KEY) || "{}"));
+      } catch {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      state.signal_history = (state.signal_history || []).slice(0, 60);
+      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      renderState();
+    }
+
+    function readForms() {
+      try { return JSON.parse(localStorage.getItem(FORM_KEY) || "{}"); } catch { return {}; }
+    }
+
+    function saveFormValue(id, value) {
+      const forms = readForms();
+      forms[id] = value;
+      localStorage.setItem(FORM_KEY, JSON.stringify(forms));
+    }
+
+    function restoreForms() {
+      const forms = readForms();
+      Object.keys(forms).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = forms[id];
+      });
+    }
+
+    function n(id) {
+      const value = Number(document.getElementById(id).value);
+      return Number.isFinite(value) ? value : NaN;
+    }
+
+    function s(id) {
+      return document.getElementById(id).value;
+    }
+
+    function setValue(id, value) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.value = value ?? "";
+        saveFormValue(id, el.value);
+      }
+    }
+
+    function money(value) {
+      if (!Number.isFinite(value)) return "--";
+      return value.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+
+    function pct(value) {
+      if (!Number.isFinite(value)) return "--";
+      const sign = value > 0 ? "+" : "";
+      return `${sign}${value.toFixed(2)}%`;
+    }
+
+    function codeName(code) {
+      return `${code} ${ETF_NAMES[code] || ""}`.trim();
+    }
+
+    function calcShares(targetAmount, price) {
+      if (!Number.isFinite(targetAmount) || !Number.isFinite(price) || price <= 0) {
+        return {shares: 0, actualCost: 0, remainder: targetAmount || 0};
+      }
+      const shares = Math.floor(targetAmount / (price * (1 + FEE)) / 100) * 100;
+      const actualCost = shares * price * (1 + FEE);
+      return {shares, actualCost, remainder: targetAmount - actualCost};
+    }
+
+    function sb1TargetRows(sb1Capital, prices) {
+      return Object.entries(SB1_TARGETS).map(([code, weight]) => {
+        const targetAmount = sb1Capital * weight;
+        const plan = calcShares(targetAmount, prices[code]);
+        return {
+          code,
+          targetAmount,
+          mode: "target_floor",
+          actualWeight: sb1Capital > 0 ? plan.actualCost / sb1Capital : 0,
+          ...plan
+        };
+      });
+    }
+
+    function optimizeSb1Lots(sb1Capital, prices) {
+      const codes = Object.keys(SB1_TARGETS);
+      if (!Number.isFinite(sb1Capital) || sb1Capital <= 0 || codes.some(code => !Number.isFinite(prices[code]) || prices[code] <= 0)) {
+        return {rows: sb1TargetRows(sb1Capital, prices), optimized: false, reason: "价格或资金缺失，已退回目标金额取整。"};
+      }
+
+      const lotCosts = Object.fromEntries(codes.map(code => [code, prices[code] * (1 + FEE) * 100]));
+      const canBuyBondLot = sb1Capital >= lotCosts["511260"];
+      const maxLots = Object.fromEntries(codes.map(code => [code, Math.floor(sb1Capital / lotCosts[code])]));
+      let best = null;
+
+      for (let l300 = 0; l300 <= maxLots["510300"]; l300 += 1) {
+        for (let l880 = 0; l880 <= maxLots["518880"]; l880 += 1) {
+          for (let l260 = 0; l260 <= maxLots["511260"]; l260 += 1) {
+            if (canBuyBondLot && l260 < 1) continue;
+            const lots = {"510300": l300, "518880": l880, "511260": l260};
+            const costs = Object.fromEntries(codes.map(code => [code, lots[code] * lotCosts[code]]));
+            const totalCost = codes.reduce((sum, code) => sum + costs[code], 0);
+            if (totalCost > sb1Capital) continue;
+            const cashWeight = (sb1Capital - totalCost) / sb1Capital;
+            let score = cashWeight * cashWeight * 0.2;
+            codes.forEach(code => {
+              const weight = costs[code] / sb1Capital;
+              const target = SB1_TARGETS[code];
+              score += (weight - target) * (weight - target);
+            });
+            const invested = totalCost / sb1Capital;
+            if (!best || score < best.score || (Math.abs(score - best.score) < 1e-12 && invested > best.invested)) {
+              best = {lots, costs, totalCost, score, invested};
+            }
+          }
+        }
+      }
+
+      if (!best) {
+        return {rows: sb1TargetRows(sb1Capital, prices), optimized: false, reason: "未找到可行整数手组合，已退回目标金额取整。"};
+      }
+
+      const rows = codes.map(code => {
+        const shares = best.lots[code] * 100;
+        const actualCost = best.costs[code];
+        return {
+          code,
+          targetAmount: sb1Capital * SB1_TARGETS[code],
+          shares,
+          actualCost,
+          remainder: sb1Capital * SB1_TARGETS[code] - actualCost,
+          actualWeight: sb1Capital > 0 ? actualCost / sb1Capital : 0,
+          mode: "optimized"
+        };
+      });
+      return {
+        rows,
+        optimized: true,
+        reason: canBuyBondLot
+          ? "已按100份整数手优化，并优先保证511260至少一手。"
+          : "SB1资金仍不足以买入511260一手，已在可行范围内优化。"
+      };
+    }
+
+    function bestMomentum(codes, mom) {
+      const rows = codes
+        .map(code => ({code, value: mom[code]}))
+        .filter(row => Number.isFinite(row.value));
+      rows.sort((a, b) => b.value - a.value);
+      return rows;
+    }
+
+    function chooseBearTarget(mom) {
+      const rows = bestMomentum(BEAR_ETFS, mom);
+      if (rows.length === 0) return {target: "", rows};
+      if (rows.length === 2 && rows[0].value < 0 && rows[1].value < 0) {
+        return {target: "511010", rows};
+      }
+      return {target: rows[0].code, rows};
+    }
+
+    function latestMa200(code) {
+      const row = state.latest_market_data?.[code];
+      const value = Number(row?.ma200);
+      return Number.isFinite(value) && value > 0 ? value : NaN;
+    }
+
+    function overheatInfo(code) {
+      if (!OVERHEAT_CHECK_ETFS.includes(code)) {
+        return {checked: false, triggered: false, missing: false, distance: NaN, ma200: NaN};
+      }
+      const price = latestClose(code);
+      const ma = latestMa200(code);
+      if (price === "" || !Number.isFinite(ma) || ma <= 0) {
+        return {checked: true, triggered: false, missing: true, distance: NaN, ma200: ma};
+      }
+      const distance = Number(price) / ma - 1;
+      return {
+        checked: true,
+        triggered: distance > OVERHEAT_THRESHOLD,
+        missing: false,
+        distance,
+        ma200: ma
+      };
+    }
+
+    function targetAllocation(code) {
+      const info = overheatInfo(code);
+      if (info.triggered) {
+        return {
+          code,
+          ratio: OVERHEAT_POSITION,
+          defensiveCode: DEFENSIVE_ETF,
+          defensiveRatio: 1 - OVERHEAT_POSITION,
+          overheat: info
+        };
+      }
+      return {code, ratio: 1, defensiveCode: "", defensiveRatio: 0, overheat: info};
+    }
+
+    function allocationText(allocation) {
+      if (!allocation?.code) return "--";
+      if (allocation.defensiveCode) {
+        return `${codeName(allocation.code)} ${Math.round(allocation.ratio * 100)}% + ${codeName(allocation.defensiveCode)} ${Math.round(allocation.defensiveRatio * 100)}%`;
+      }
+      return `${codeName(allocation.code)} 100%`;
+    }
+
+    function daysBetween(a, b) {
+      if (!a || !b) return "";
+      const d1 = new Date(a + "T00:00:00");
+      const d2 = new Date(b + "T00:00:00");
+      if (Number.isNaN(d1.getTime()) || Number.isNaN(d2.getTime())) return "";
+      return Math.max(0, Math.floor((d2 - d1) / 86400000));
+    }
+
+    function todayIso() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    function syncDaysSinceTrade() {
+      const el = document.getElementById("daysSinceTrade");
+      if (!el) return;
+      const sigDate = s("sigDate") || todayIso();
+      const lastTradeDate = document.getElementById("setLastTradeDate")?.value || state.last_trade_date;
+      const days = daysBetween(lastTradeDate, sigDate);
+      el.value = days;
+      saveFormValue("daysSinceTrade", el.value);
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === tabId);
+      });
+      document.querySelectorAll(".tab").forEach(tab => {
+        tab.classList.toggle("active", tab.id === tabId);
+      });
+      if (tabId === "tab-history") renderHistory();
+    }
+
+    function latestClose(code) {
+      const row = state.latest_market_data?.[code];
+      const value = Number(row?.close);
+      return Number.isFinite(value) ? value : "";
+    }
+
+    function updateTargetPriceFromImported() {
+      const code = s("dTarget");
+      const price = latestClose(code);
+      if (price !== "") setValue("dTargetPrice", price);
+    }
+
+    function fillImportedPricesToForms() {
+      const fields = {
+        "510300": ["p510300", "rbp510300"],
+        "518880": ["p518880", "rbp518880"],
+        "511260": ["p511260", "rbp511260"],
+        "511010": ["dDefensivePrice"]
+      };
+      Object.entries(fields).forEach(([code, ids]) => {
+        const price = latestClose(code);
+        if (price !== "") ids.forEach(id => setValue(id, price));
+      });
+      updateTargetPriceFromImported();
+    }
+
+    function parseImportedJson(raw) {
+      const first = raw.indexOf("{");
+      const last = raw.lastIndexOf("}");
+      if (first === -1 || last === -1 || last <= first) {
+        throw new Error("没有找到JSON对象，请确认已粘贴命令输出。");
+      }
+      return JSON.parse(raw.slice(first, last + 1));
+    }
+
+    function applyImportedData() {
+      const status = document.getElementById("importStatus");
+      try {
+        const data = parseImportedJson(s("parquetJsonInput").trim());
+        const expected = ["510300", "510500", "159915", "518880", "511010", "511260"];
+        const importedCodes = Object.keys(data);
+        const missing = expected.filter(code => !data[code]);
+        const latest = Object.assign({}, state.latest_market_data || {});
+
+        importedCodes.forEach(code => {
+          const row = data[code] || {};
+          const close = Number(row.close);
+          const mom20 = Number(row.mom20);
+          const ma200 = row.ma200 == null ? null : Number(row.ma200);
+          latest[code] = {
+            close: Number.isFinite(close) ? close : "",
+            mom20: Number.isFinite(mom20) ? mom20 : "",
+            ma200: Number.isFinite(ma200) ? ma200 : null,
+            date: row.date || ""
+          };
+        });
+
+        state.latest_market_data = latest;
+        if (latest["510300"] && latest["510300"].close !== "") setValue("close510300", latest["510300"].close);
+        const importedMa200 = latest["510300"]?.ma200;
+        if (importedMa200 !== null && importedMa200 !== "" && Number.isFinite(Number(importedMa200))) {
+          state.ma200 = Number(importedMa200);
+          setValue("ma200Input", state.ma200);
+          setValue("setMa200", state.ma200);
+        }
+
+        expected.forEach(code => {
+          const row = latest[code];
+          if (row && row.mom20 !== "") setValue(`mom${code}`, row.mom20);
+        });
+
+        const dates = importedCodes.map(code => latest[code]?.date).filter(Boolean).sort();
+        if (dates.length) setValue("dataDate", dates[dates.length - 1]);
+
+        fillImportedPricesToForms();
+        saveState();
+        status.textContent = `已导入：${importedCodes.join("、")}。${missing.length ? "缺失：" + missing.join("、") + "，请检查对应parquet是否存在。" : "六只ETF数据完整。"}`;
+        status.className = missing.length ? "notice warn" : "notice ok";
+      } catch (err) {
+        status.textContent = `导入失败：${err.message}`;
+        status.className = "notice danger";
+      }
+    }
+
+    function copyImportCommand() {
+      const text = document.getElementById("importCommand").innerText;
+      navigator.clipboard?.writeText(text).then(() => alert("命令已复制。")).catch(() => alert("当前浏览器不允许自动复制，请手动选择命令。"));
+    }
+
+    function copyConvertCommand() {
+      const text = document.getElementById("convertCommand").innerText;
+      navigator.clipboard?.writeText(text).then(() => alert("第1步命令已复制。")).catch(() => alert("当前浏览器不允许自动复制，请手动选择命令。"));
+    }
+
+    function renderState() {
+      const days = daysBetween(state.last_trade_date, todayIso());
+      const maValue = state.ma200 || document.getElementById("ma200Input")?.value || "--";
+      document.getElementById("stateSummary").textContent =
+        `当前持仓：${codeName(state.current_holding || "CASH")} | 上次换仓：${state.last_trade_date || "未设置"} | 距今：${days === "" ? "--" : days + "天"} | MA200：${maValue || "--"}`;
+      document.getElementById("setHolding").value = state.current_holding || "CASH";
+      document.getElementById("setLastTradeDate").value = state.last_trade_date || "";
+      document.getElementById("setMa200").value = state.ma200 || "";
+      document.getElementById("setSb1_510300").value = state.sb1_shares["510300"] || 0;
+      document.getElementById("setSb1_518880").value = state.sb1_shares["518880"] || 0;
+      document.getElementById("setSb1_511260").value = state.sb1_shares["511260"] || 0;
+      document.getElementById("currentHolding").value = state.current_holding || "CASH";
+      if (state.ma200) document.getElementById("ma200Input").value = state.ma200;
+      const lastTrend = state.signal_history[0]?.trend || "";
+      document.getElementById("prevTrend").value = lastTrend;
+      syncDaysSinceTrade();
+      renderHistory();
+    }
+
+    function renderInit() {
+      const sb1Capital = n("sb1Capital");
+      const dCapital = n("dCapital");
+      const prices = {"510300": n("p510300"), "518880": n("p518880"), "511260": n("p511260")};
+      const sb1BuildMode = s("sb1BuildMode");
+      const dTarget = s("dTarget");
+      const dPrice = n("dTargetPrice");
+      const dDefensivePrice = n("dDefensivePrice");
+      const allocation = targetAllocation(dTarget);
+      const sb1Plan = sb1BuildMode === "optimized"
+        ? optimizeSb1Lots(sb1Capital, prices)
+        : {rows: sb1TargetRows(sb1Capital, prices), optimized: false, reason: "按目标金额分别取整。"};
+      const sb1Rows = sb1Plan.rows;
+      const dRows = [];
+      const targetAmount = dCapital * allocation.ratio;
+      dRows.push({code: dTarget, targetAmount, ...calcShares(targetAmount, dPrice)});
+      if (allocation.defensiveCode) {
+        const defensiveAmount = dCapital * allocation.defensiveRatio;
+        dRows.push({code: allocation.defensiveCode, targetAmount: defensiveAmount, ...calcShares(defensiveAmount, dDefensivePrice)});
+      }
+      lastInitPlan = {sb1Rows, dTarget, dRows, allocation};
+      const sb1Cash = sb1Rows.reduce((sum, row) => sum + row.remainder, 0);
+      const dCash = dRows.reduce((sum, row) => sum + row.remainder, 0);
+      const overheatLine = allocation.overheat.missing
+        ? `规则C_clean：无法判断；请先从parquet导入${dTarget}自身MA200`
+        : allocation.overheat.checked
+        ? `规则C_clean：${allocation.overheat.triggered ? "触发" : "未触发"}；${dTarget}距自身MA200 ${pct(allocation.overheat.distance * 100)}`
+        : `规则C_clean：${dTarget}不检查过热`;
+      const bondWarning = sb1Rows.find(row => row.code === "511260")?.shares === 0
+        ? `<div class="notice warn">511260目标金额不足一手，当前方案买入0份。可切换“整数手优化”、增加SB1资金，或临时使用511010替代。</div>`
+        : "";
+      document.getElementById("initResult").hidden = false;
+      document.getElementById("initResult").innerHTML = `
+        <div class="notice ${sb1Plan.optimized ? "ok" : "warn"}">SB1建仓模式：${sb1BuildMode === "optimized" ? "整数手优化" : "按目标金额取整"}；${sb1Plan.reason}</div>
+        ${bondWarning}
+        <div class="notice ${allocation.overheat.missing || allocation.overheat.triggered ? "warn" : "ok"}">${overheatLine}</div>
+        <table>
+          <thead><tr><th>账户</th><th>ETF</th><th>目标金额</th><th>买入份数</th><th>预计金额含费</th><th>实际权重</th><th>目标差额</th></tr></thead>
+          <tbody>
+            ${sb1Rows.map(row => `
+              <tr><td>SB1</td><td>${codeName(row.code)}</td><td>${money(row.targetAmount)}</td><td>${row.shares}</td><td>${money(row.actualCost)}</td><td>${pct(row.actualWeight * 100)}</td><td>${money(row.remainder)}</td></tr>
+            `).join("")}
+            <tr><td colspan="6"><strong>SB1剩余现金</strong></td><td><strong>${money(sb1Cash)}</strong></td></tr>
+            ${dRows.map(row => `
+              <tr><td>D策略</td><td>${codeName(row.code)}</td><td>${money(row.targetAmount)}</td><td>${row.shares}</td><td>${money(row.actualCost)}</td><td>${pct(row.targetAmount / dCapital * 100)}</td><td>${money(row.remainder)}</td></tr>
+            `).join("")}
+            <tr><td colspan="6"><strong>D策略剩余现金</strong></td><td><strong>${money(dCash)}</strong></td></tr>
+          </tbody>
+        </table>
+      `;
+    }
+
+    function applyInitPlan() {
+      if (!lastInitPlan) renderInit();
+      if (!lastInitPlan) return;
+      lastInitPlan.sb1Rows.forEach(row => { state.sb1_shares[row.code] = row.shares; });
+      state.current_holding = lastInitPlan.dTarget;
+      const date = s("initDate");
+      if (date) state.last_trade_date = date;
+      saveState();
+      alert("已保存SB1份数、D策略当前持仓和上次换仓日期。");
+    }
+
+    function calcSignal() {
+      const date = s("sigDate");
+      const close = n("close510300");
+      const ma200 = n("ma200Input");
+      const prevTrend = s("prevTrend");
+      const holding = s("currentHolding");
+      const holdingRet = n("holdingDailyRet");
+      const days = n("daysSinceTrade");
+      const mom = {
+        "510300": n("mom510300"),
+        "510500": n("mom510500"),
+        "159915": n("mom159915"),
+        "518880": n("mom518880"),
+        "511010": n("mom511010")
+      };
+      const stopTriggered = holding !== "CASH" && Number.isFinite(holdingRet) && holdingRet <= -7;
+      const trend = Number.isFinite(close) && Number.isFinite(ma200) && close > ma200 ? "bull" : "bear";
+      const trendChanged = prevTrend !== "" && prevTrend !== trend;
+      let target = "";
+      let rankRows = [];
+      let targetReason = "";
+
+      if (stopTriggered) {
+        const bear = chooseBearTarget(mom);
+        target = bear.target;
+        rankRows = bear.rows;
+        targetReason = "止损切换至避险资产";
+      } else if (trend === "bull") {
+        rankRows = bestMomentum(BULL_ETFS, mom);
+        target = rankRows[0]?.code || "";
+        targetReason = "风险偏好模式动量最强";
+      } else {
+        const bear = chooseBearTarget(mom);
+        target = bear.target;
+        rankRows = bear.rows;
+        targetReason = "风险厌恶模式避险资产选择";
+      }
+
+      const allocation = target ? targetAllocation(target) : null;
+      const sameHolding = target !== "" && target === holding;
+      const minHoldOk = Number.isFinite(days) && days >= 10;
+      const exceptionAllowed = stopTriggered || trendChanged;
+      const t1Locked = holding !== "CASH" && Number.isFinite(days) && days < 2;
+      let action = "hold";
+      let actionText = "✅ 不需要操作";
+      let noticeClass = "ok";
+      if (target && !sameHolding && (minHoldOk || exceptionAllowed)) {
+        if (t1Locked) {
+          action = "delayed";
+          actionText = `⚠️ 需要换仓但T+1锁定：延迟卖出${holding}，目标买入${target}`;
+          noticeClass = "warn";
+        } else {
+          action = "trade";
+          actionText = `⚠️ 需要换仓：卖出${holding}，买入${target}`;
+          noticeClass = stopTriggered ? "danger" : "warn";
+        }
+      } else if (target && !sameHolding && !minHoldOk && !exceptionAllowed) {
+        actionText = `✅ 目标不同但未满10日：继续持有${holding}`;
+      }
+
+      lastSignal = {
+        date,
+        trend,
+        target_etf: target,
+        action,
+        holding_return: Number.isFinite(holdingRet) ? holdingRet / 100 : null,
+        stop_triggered: stopTriggered,
+        target_ratio: allocation ? allocation.ratio : null,
+        defensive_etf: allocation?.defensiveCode || "",
+        overheat_triggered: Boolean(allocation?.overheat?.triggered),
+        overheat_distance: Number.isFinite(allocation?.overheat?.distance) ? allocation.overheat.distance : null,
+        note: s("signalNote")
+      };
+
+      let actionReason = "";
+      if (stopTriggered) {
+        actionReason = "单日止损";
+      } else if (trendChanged) {
+        actionReason = "趋势切换";
+      } else if (target && !sameHolding && minHoldOk) {
+        actionReason = "动量信号（满10日）";
+      } else if (target && !sameHolding && !minHoldOk && !exceptionAllowed) {
+        actionReason = "未满10日，暂不换仓";
+      } else {
+        actionReason = "目标ETF未变化";
+      }
+
+      let actionSummary = "";
+      if (action === "trade") {
+        actionSummary = `
+          <span class="label">明日操作：</span>
+          ⚠️ 需要换仓<br>
+          卖出：${codeName(holding)}<br>
+          买入：${allocationText(allocation)}<br>
+          原因：${actionReason}
+        `;
+      } else if (action === "delayed") {
+        actionSummary = `
+          <span class="label">明日操作：</span>
+          ⚠️ 需要换仓，但T+1锁定<br>
+          当前：${codeName(holding)}<br>
+          目标配置：${allocationText(allocation)}<br>
+          原因：${actionReason}
+        `;
+      } else {
+        actionSummary = `
+          <span class="label">明日操作：</span>
+          ✅ 不需要操作，继续持有 ${codeName(holding)}
+          ${allocation?.overheat?.triggered ? `<br><span class="label">当前目标配置提示：${allocationText(allocation)}；持仓中途不因过热变化主动调仓。</span>` : ""}
+        `;
+      }
+
+      const rankHtml = rankRows.map((row, idx) => `<li>${idx + 1}. ${codeName(row.code)}：${pct(row.value)}</li>`).join("");
+      const overheatText = allocation?.overheat?.missing
+        ? `无法判断；请先从parquet导入${target}自身MA200`
+        : allocation?.overheat?.checked
+        ? `${allocation.overheat.triggered ? "触发" : "未触发"}；距自身MA200 ${pct(allocation.overheat.distance * 100)}`
+        : `${target || "--"}不检查过热`;
+      document.getElementById("signalResult").innerHTML = `
+        <div class="action-summary ${noticeClass}">${actionSummary}</div>
+        <div class="cards">
+          <div class="card"><div class="card-title">止损检查</div><div class="metric">${stopTriggered ? "触发" : "未触发"}</div><div class="muted">当前持仓跌幅 ${pct(holdingRet)}</div></div>
+          <div class="card"><div class="card-title">趋势判断</div><div class="metric">${trend === "bull" ? "牛市" : "熊市"}</div><div class="muted">510300 ${close || "--"} vs MA200 ${ma200 || "--"}；趋势切换：${trendChanged ? "是" : "否"}</div></div>
+          <div class="card"><div class="card-title">目标ETF</div><div class="metric">${target || "--"}</div><div class="muted">${targetReason}</div></div>
+          <div class="card"><div class="card-title">换仓条件</div><div class="metric">${sameHolding ? "目标未变" : (minHoldOk || exceptionAllowed ? "允许" : "不允许")}</div><div class="muted">满10日：${minHoldOk ? "是" : "否"}；例外：${exceptionAllowed ? "是" : "否"}；T+1锁定：${t1Locked ? "是" : "否"}</div></div>
+          <div class="card"><div class="card-title">规则C_clean</div><div class="metric">${allocation?.overheat?.triggered ? "半仓" : "正常"}</div><div class="muted">${overheatText}</div></div>
+          <div class="card"><div class="card-title">目标配置</div><div class="metric">${allocation ? Math.round(allocation.ratio * 100) + "%" : "--"}</div><div class="muted">${allocationText(allocation)}</div></div>
+        </div>
+        <div class="result">
+          <table>
+            <thead><tr><th>项目</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>动量排名</td><td style="text-align:left"><ol>${rankHtml}</ol></td></tr>
+              <tr><td>目标配置</td><td>${allocationText(allocation)}</td></tr>
+              <tr><td>规则C_clean</td><td>${overheatText}</td></tr>
+              <tr><td>目标ETF = 当前持仓</td><td>${sameHolding ? "是" : "否"}</td></tr>
+              <tr><td>距上次换仓</td><td>${Number.isFinite(days) ? days : "--"}天</td></tr>
+              <tr><td>允许换仓例外</td><td>${exceptionAllowed ? "是" : "否"}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+      return lastSignal;
+    }
+
+    function saveSignal() {
+      const sig = calcSignal();
+      if (!sig.date) {
+        alert("请先填写日期。");
+        return;
+      }
+      state.ma200 = n("ma200Input") || state.ma200;
+      state.current_holding = s("currentHolding");
+      state.signal_history = [sig, ...(state.signal_history || []).filter(item => item.date !== sig.date)].slice(0, 60);
+      saveState();
+      alert("今日信号快照已保存。");
+    }
+
+    function copySignal() {
+      if (!lastSignal) calcSignal();
+      const text = document.getElementById("signalResult").innerText || "";
+      navigator.clipboard?.writeText(text).then(() => alert("已复制操作清单。")).catch(() => alert("当前浏览器不允许复制，请手动选择文本。"));
+    }
+
+    function fillValuesFromShares() {
+      const p300 = n("rbp510300");
+      const p880 = n("rbp518880");
+      const p260 = n("rbp511260");
+      if (Number.isFinite(p300)) setValue("v510300", (state.sb1_shares["510300"] || 0) * p300);
+      if (Number.isFinite(p880)) setValue("v518880", (state.sb1_shares["518880"] || 0) * p880);
+      if (Number.isFinite(p260)) setValue("v511260", (state.sb1_shares["511260"] || 0) * p260);
+    }
+
+    function calcRebalance() {
+      const values = {"510300": n("v510300"), "518880": n("v518880"), "511260": n("v511260")};
+      const prices = {"510300": n("rbp510300"), "518880": n("rbp518880"), "511260": n("rbp511260")};
+      const cash = n("sb1Cash") || 0;
+      const liquidity = n("liq511260");
+      const total = cash + Object.values(values).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
+      const rows = Object.keys(SB1_TARGETS).map(code => {
+        const weight = total > 0 ? values[code] / total : 0;
+        const targetWeight = SB1_TARGETS[code];
+        const dev = weight - targetWeight;
+        const targetValue = total * targetWeight;
+        const diff = targetValue - values[code];
+        let action = "不操作";
+        let shares = 0;
+        if (Number.isFinite(prices[code]) && prices[code] > 0) {
+          if (diff > 0) {
+            shares = Math.floor(diff / (prices[code] * (1 + FEE)) / 100) * 100;
+            if (shares > 0) action = `买入 ${shares} 份`;
+          } else if (diff < 0) {
+            shares = Math.floor(Math.abs(diff) / prices[code] / 100) * 100;
+            if (shares > 0) action = `卖出 ${shares} 份`;
+          }
+        }
+        return {code, weight, dev, diff, action};
+      });
+      const triggered = rows.some(row => Math.abs(row.dev) > 0.05);
+      const liquidityDelay = triggered && Number.isFinite(liquidity) && liquidity < 500;
+      let notice = triggered ? "⚠️ 触发SB1再平衡" : "✅ 不触发再平衡";
+      let cls = triggered ? "warn" : "ok";
+      if (liquidityDelay) {
+        notice = "⚠️ 511260流动性不足，SB1当日再平衡延迟，次日重新检查；D策略不受影响";
+        cls = "warn";
+      }
+      document.getElementById("rebalanceResult").innerHTML = `
+        <div class="result">
+          <table>
+            <thead><tr><th>ETF</th><th>当前权重</th><th>目标权重</th><th>偏差</th><th>市值差额</th><th>操作建议</th></tr></thead>
+            <tbody>
+              ${rows.map(row => `
+                <tr><td>${codeName(row.code)}</td><td>${pct(row.weight * 100)}</td><td>${pct(SB1_TARGETS[row.code] * 100)}</td><td>${pct(row.dev * 100)}</td><td>${money(row.diff)}</td><td>${liquidityDelay ? "延迟" : row.action}</td></tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div class="notice ${cls} big">${notice}</div>
+        <div class="footer-note">总市值含现金：${money(total)}。触发条件为任一ETF偏离目标权重超过5个百分点。</div>
+      `;
+    }
+
+    function renderHistory() {
+      const list = document.getElementById("historyList");
+      const history = state.signal_history || [];
+      if (history.length === 0) {
+        list.innerHTML = `<div class="notice ok">暂无历史记录。每日信号页保存后会显示在这里。</div>`;
+        return;
+      }
+      list.innerHTML = history.map((item, index) => {
+        const actionClass = item.action === "trade" ? "warn" : item.action === "delayed" ? "danger" : "ok";
+        const actionText = item.action === "trade" ? "换仓" : item.action === "delayed" ? "延迟" : "持有";
+        return `
+          <div class="history-item">
+            <div>
+              <div class="history-main">
+                <strong>${item.date || "--"}</strong>
+                <span class="tag ${item.trend === "bull" ? "ok" : "warn"}">${item.trend === "bull" ? "牛市" : "熊市"}</span>
+                <span>目标：${item.target_etf || "--"}</span>
+                <span class="tag ${actionClass}">${actionText}</span>
+                <span>持仓涨跌：${item.holding_return == null ? "--" : pct(item.holding_return * 100)}</span>
+                <span>止损：${item.stop_triggered ? "是" : "否"}</span>
+              </div>
+              <div class="muted">${item.note || ""}</div>
+            </div>
+            <button data-delete-history="${index}">删除</button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function deleteHistory(index) {
+      state.signal_history.splice(index, 1);
+      saveState();
+    }
+
+    function exportCsv() {
+      const header = ["date", "trend", "target_etf", "action", "holding_return", "stop_triggered", "note"];
+      const lines = [header.join(",")];
+      (state.signal_history || []).forEach(item => {
+        lines.push(header.map(key => `"${String(item[key] ?? "").replaceAll('"', '""')}"`).join(","));
+      });
+      const blob = new Blob([lines.join("\n")], {type: "text/csv;charset=utf-8"});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "etf_signal_history.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function saveSettings() {
+      state.current_holding = s("setHolding");
+      state.last_trade_date = s("setLastTradeDate");
+      state.ma200 = n("setMa200") || "";
+      state.sb1_shares = {
+        "510300": n("setSb1_510300") || 0,
+        "518880": n("setSb1_518880") || 0,
+        "511260": n("setSb1_511260") || 0
+      };
+      saveState();
+      alert("设置已保存。");
+    }
+
+    function clearAll() {
+      if (!confirm("确认清空所有本地数据？")) return;
+      if (!confirm("此操作会删除持仓、SB1份数和信号历史，无法恢复。再次确认？")) return;
+      localStorage.removeItem(STORE_KEY);
+      localStorage.removeItem(FORM_KEY);
+      state = defaultState();
+      location.reload();
+    }
+
+    function bindEvents() {
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          switchTab(btn.dataset.tab);
+        });
+      });
+      document.querySelectorAll("[data-jump-tab]").forEach(btn => {
+        btn.addEventListener("click", () => switchTab(btn.dataset.jumpTab));
+      });
+      document.querySelectorAll("input, select, textarea").forEach(el => {
+        el.addEventListener("input", () => saveFormValue(el.id, el.value));
+      });
+      document.getElementById("sigDate").addEventListener("input", syncDaysSinceTrade);
+      document.getElementById("setLastTradeDate").addEventListener("input", syncDaysSinceTrade);
+      document.getElementById("dTarget").addEventListener("change", updateTargetPriceFromImported);
+      document.getElementById("calcInitBtn").addEventListener("click", renderInit);
+      document.getElementById("applyInitBtn").addEventListener("click", applyInitPlan);
+      document.getElementById("calcSignalBtn").addEventListener("click", calcSignal);
+      document.getElementById("saveSignalBtn").addEventListener("click", saveSignal);
+      document.getElementById("copySignalBtn").addEventListener("click", copySignal);
+      document.getElementById("fillValuesFromSharesBtn").addEventListener("click", fillValuesFromShares);
+      document.getElementById("calcRebalanceBtn").addEventListener("click", calcRebalance);
+      document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
+      document.getElementById("saveSettingsBtn").addEventListener("click", saveSettings);
+      document.getElementById("clearAllBtn").addEventListener("click", clearAll);
+      document.getElementById("openImportBtn").addEventListener("click", () => {
+        document.getElementById("importPanel").hidden = false;
+      });
+      document.getElementById("closeImportBtn").addEventListener("click", () => {
+        document.getElementById("importPanel").hidden = true;
+      });
+      document.getElementById("copyConvertCommandBtn").addEventListener("click", copyConvertCommand);
+      document.getElementById("copyImportCommandBtn").addEventListener("click", copyImportCommand);
+      document.getElementById("applyImportBtn").addEventListener("click", applyImportedData);
+      document.getElementById("historyList").addEventListener("click", event => {
+        const btn = event.target.closest("[data-delete-history]");
+        if (btn) deleteHistory(Number(btn.dataset.deleteHistory));
+      });
+    }
+
+    function setTodayDefaults() {
+      const today = todayIso();
+      ["initDate", "sigDate", "rebalanceDate"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && !el.value) el.value = today;
+      });
+      syncDaysSinceTrade();
+    }
+
+    restoreForms();
+    bindEvents();
+    renderState();
+    setTodayDefaults();
+    fillImportedPricesToForms();
+  </script>
+</body>
+</html>

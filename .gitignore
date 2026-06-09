@@ -11,3 +11,6 @@ processed/
 cache/
 outputs/
 research_outputs/
+
+# Generated research outputs
+exports/

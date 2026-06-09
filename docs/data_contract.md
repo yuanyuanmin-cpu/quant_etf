@@ -16,6 +16,8 @@ All generated data must live on the Windows data drive, not inside the WSL code 
 
 Writer: `data_pipeline/tdx_daily_to_parquet.py`
 
+Official corporate-action adjustments: `data_pipeline/price_adjustments.py`
+
 Required columns:
 
 | Column | Meaning |
@@ -23,7 +25,7 @@ Required columns:
 | `market` | `sh` or `sz` |
 | `code` | six-digit security code |
 | `date` | trading date |
-| `open/high/low/close` | adjusted by inferred TDX price divisor |
+| `open/high/low/close` | adjusted by inferred TDX price divisor and registered official corporate actions |
 | `volume` | TDX volume field |
 | `amount` | TDX amount field |
 
@@ -32,6 +34,40 @@ Price divisor rule:
 - Codes starting with `5` or `1`: divide raw prices by `1000`.
 - Index-like codes starting with `000` or `399`: divide by `100`.
 - Other A-shares: divide by `100`.
+
+Registered official price adjustments:
+
+| Code | Event | Rule | Source |
+|---|---|---|---|
+| `510500` | 2015-04-15 fund-share conversion | multiply all pre-2015-04-15 `open/high/low/close` by `1 / 0.28032483` | [SSE announcement](https://www.sse.com.cn/disclosure/fund/announcement/c/2015-04-15/510500_20150415_2.pdf) |
+
+`tdx_daily_to_parquet.py` writes `tdx_price_adjustments.csv` next to the exported parquet files. This audit file must be checked after rebuilding TDX daily data. A registered adjustment is applied only when the resume-date close jump exceeds the event threshold, so rerunning against already-adjusted data will not double-adjust it.
+
+## ETF Jump Data Quality Check
+
+Closed on 2026-06-08. The formal TDX daily parquet files in `/home/jovyan/data/processed/tdx_daily/` were checked for possible unregistered fund-share conversions or price discontinuities.
+
+Thresholds:
+
+| ETF | Threshold |
+|---|---:|
+| `510300` | `abs(daily_return) > 15%` |
+| `159915` | `abs(daily_return) > 15%` |
+| `518880` | `abs(daily_return) > 10%` |
+| `511010` | `abs(daily_return) > 3%` |
+| `511260` | `abs(daily_return) > 3%` |
+
+Result:
+
+| ETF | Status | Notes |
+|---|---|---|
+| `510300` | clean | No suspicious jumps. |
+| `159915` | clean | 2024-09/10 flagged moves are confirmed market events during the broad market surge/crash window. |
+| `518880` | clean | 2026-02-02 `-10.00%` was checked against chart software and confirmed as a real market move, not a data break. |
+| `511010` | clean | No suspicious jumps. |
+| `511260` | clean | No suspicious jumps. |
+
+No additional official price adjustment is registered from this check.
 
 ## Margin CSV
 

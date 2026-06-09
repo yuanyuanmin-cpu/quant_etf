@@ -45,6 +45,7 @@ SB1_NAMES = {
     "510300": "CSI 300 ETF",
     "518880": "Gold ETF",
     "511260": "10Y Treasury ETF",
+    "511010": "Treasury ETF Proxy",
 }
 REBALANCE_MONTHS = {3, 6, 9, 12}
 REBALANCE_THRESHOLD = 0.05
@@ -72,11 +73,24 @@ def format_number_columns(data: pd.DataFrame) -> pd.DataFrame:
     return show
 
 
-def load_sb1_prices(price_dir: Path, calendar: pd.DatetimeIndex) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, dict[str, object]]]:
+def unique_codes(codes: list[str]) -> list[str]:
+    result: list[str] = []
+    for code in codes:
+        if code and code not in result:
+            result.append(code)
+    return result
+
+
+def load_sb1_prices(
+    price_dir: Path,
+    calendar: pd.DatetimeIndex,
+    extra_codes: list[str] | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, dict[str, object]]]:
     frames: dict[str, pd.DataFrame] = {}
     coverage: dict[str, dict[str, object]] = {}
+    codes = unique_codes(list(SB1_WEIGHTS) + (extra_codes or []))
     print("\n=== SB1 data coverage ===")
-    for code in SB1_WEIGHTS:
+    for code in codes:
         path = resolve_price_file(price_dir, code)
         frame = load_price(path, code)
         if frame.empty:
@@ -84,7 +98,7 @@ def load_sb1_prices(price_dir: Path, calendar: pd.DatetimeIndex) -> tuple[pd.Dat
         first_date = pd.Timestamp(frame["date"].iloc[0])
         last_date = pd.Timestamp(frame["date"].iloc[-1])
         last_close = float(frame["close"].iloc[-1])
-        print(f"{code} {SB1_NAMES[code]} file={path.name} rows={len(frame)} range={first_date.date()}~{last_date.date()} last_close={last_close:.4f}")
+        print(f"{code} {SB1_NAMES.get(code, code)} file={path.name} rows={len(frame)} range={first_date.date()}~{last_date.date()} last_close={last_close:.4f}")
         coverage[code] = {
             "file": path.name,
             "rows": int(len(frame)),
@@ -103,11 +117,16 @@ def load_sb1_prices(price_dir: Path, calendar: pd.DatetimeIndex) -> tuple[pd.Dat
     return open_panel, close_panel, coverage
 
 
-def target_weights_for_date(date: pd.Timestamp, open_panel: pd.DataFrame) -> dict[str, float]:
+def target_weights_for_date(date: pd.Timestamp, open_panel: pd.DataFrame, pre_bond_proxy_code: str | None) -> dict[str, float]:
     targets: dict[str, float] = {}
     unavailable_weight = 0.0
     for code, weight in SB1_WEIGHTS.items():
-        if pd.isna(open_panel.loc[date, code]):
+        if code == "511260" and pd.isna(open_panel.loc[date, code]):
+            if pre_bond_proxy_code and pre_bond_proxy_code in open_panel.columns and not pd.isna(open_panel.loc[date, pre_bond_proxy_code]):
+                targets[pre_bond_proxy_code] = targets.get(pre_bond_proxy_code, 0.0) + weight
+            else:
+                unavailable_weight += weight
+        elif pd.isna(open_panel.loc[date, code]):
             unavailable_weight += weight
         else:
             targets[code] = weight
@@ -132,10 +151,15 @@ def execute_rebalance(
     cash: float,
     open_panel: pd.DataFrame,
     cost_rate: float,
+    pre_bond_proxy_code: str | None,
 ) -> tuple[dict[str, float], float, list[dict[str, object]]]:
     prices = open_panel.loc[date]
-    targets = target_weights_for_date(date, open_panel)
-    tradable_codes = [code for code in SB1_WEIGHTS if code in targets and not pd.isna(prices[code])]
+    targets = target_weights_for_date(date, open_panel, pre_bond_proxy_code)
+    tradable_codes = [
+        code
+        for code in sorted((set(targets) | set(shares)) - {"CASH"})
+        if code in open_panel.columns and not pd.isna(prices[code])
+    ]
     total_value = float(cash + sum(shares.get(code, 0.0) * float(prices[code]) for code in tradable_codes))
     target_values = {code: total_value * targets.get(code, 0.0) for code in tradable_codes}
     rows: list[dict[str, object]] = []
@@ -203,13 +227,22 @@ def is_quarter_end_signal(idx: int, dates: pd.DatetimeIndex) -> bool:
     return next_date.month != date.month
 
 
-def rebalance_needed(date: pd.Timestamp, shares: dict[str, float], cash: float, close_panel: pd.DataFrame, open_panel: pd.DataFrame) -> bool:
-    targets = target_weights_for_date(date, open_panel)
+def rebalance_needed(
+    date: pd.Timestamp,
+    shares: dict[str, float],
+    cash: float,
+    close_panel: pd.DataFrame,
+    open_panel: pd.DataFrame,
+    pre_bond_proxy_code: str | None,
+) -> bool:
+    targets = target_weights_for_date(date, open_panel, pre_bond_proxy_code)
     value = portfolio_value_at_close(date, shares, cash, close_panel)
     if value <= 0:
         return False
     current_weights = {"CASH": cash / value}
-    for code in SB1_WEIGHTS:
+    for code in sorted((set(shares) | set(targets)) - {"CASH"}):
+        if code not in close_panel.columns:
+            continue
         price = close_panel.loc[date, code]
         if pd.isna(price):
             continue
@@ -227,6 +260,7 @@ def run_sb1(
     start: pd.Timestamp,
     end: pd.Timestamp,
     coverage: dict[str, dict[str, object]],
+    pre_bond_proxy_code: str | None,
 ) -> Sb1Result:
     dates = pd.DatetimeIndex([date for date in open_panel.index if start <= date <= end])
     if dates.empty:
@@ -236,14 +270,23 @@ def run_sb1(
     first_date = dates[0]
     bond_start = pd.Timestamp(coverage["511260"]["start"])
     if bond_start > first_date:
-        note = (
-            f"511260 starts at {bond_start.date()}, later than {first_date.date()}; "
-            "before it becomes tradable, its 40% target sleeve is held as cash."
-        )
+        if pre_bond_proxy_code:
+            proxy_start = pd.Timestamp(coverage[pre_bond_proxy_code]["start"])
+            note = (
+                f"511260 starts at {bond_start.date()}, later than {first_date.date()}; "
+                f"before it becomes tradable, its 40% target sleeve uses {pre_bond_proxy_code} "
+                f"as a sensitivity-test proxy when available. Proxy starts at {proxy_start.date()}."
+            )
+        else:
+            note = (
+                f"511260 starts at {bond_start.date()}, later than {first_date.date()}; "
+                "before it becomes tradable, its 40% target sleeve is held as cash."
+            )
         print(f"NOTE: {note}")
         data_notes.append(note)
 
-    shares = {code: 0.0 for code in SB1_WEIGHTS}
+    share_codes = unique_codes(list(SB1_WEIGHTS) + ([pre_bond_proxy_code] if pre_bond_proxy_code else []))
+    shares = {code: 0.0 for code in share_codes}
     cash = float(initial_capital)
     trade_rows: list[dict[str, object]] = []
     nav_rows: list[dict[str, object]] = []
@@ -260,6 +303,7 @@ def run_sb1(
                 cash=cash,
                 open_panel=open_panel,
                 cost_rate=cost_rate,
+                pre_bond_proxy_code=pre_bond_proxy_code,
             )
             trade_rows.extend(rows)
             if pending_event_type == "rebalance" and rows:
@@ -277,7 +321,7 @@ def run_sb1(
             }
         )
 
-        if is_quarter_end_signal(idx, dates) and rebalance_needed(date, shares, cash, close_panel, open_panel):
+        if is_quarter_end_signal(idx, dates) and rebalance_needed(date, shares, cash, close_panel, open_panel, pre_bond_proxy_code):
             pending_rebalance = True
             pending_event_type = "rebalance"
 
@@ -420,6 +464,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--momentum-window", type=int, default=MOMENTUM_WINDOW)
     parser.add_argument("--cost-one-way", type=float, default=COST_ONE_WAY)
     parser.add_argument("--initial-capital", type=float, default=INITIAL_CAPITAL)
+    parser.add_argument(
+        "--pre-bond-proxy-code",
+        default=None,
+        help="Optional ETF code used as the 511260 sleeve before 511260 becomes tradable, e.g. 511010.",
+    )
     return parser.parse_args()
 
 
@@ -442,7 +491,9 @@ def main() -> None:
     )
 
     calendar = pd.DatetimeIndex(nav_d["date"])
-    sb1_open, sb1_close, sb1_coverage = load_sb1_prices(args.price_dir, calendar)
+    pre_bond_proxy_code = str(args.pre_bond_proxy_code).strip() if args.pre_bond_proxy_code else None
+    sb1_extra_codes = [pre_bond_proxy_code] if pre_bond_proxy_code else []
+    sb1_open, sb1_close, sb1_coverage = load_sb1_prices(args.price_dir, calendar, extra_codes=sb1_extra_codes)
     benchmark_nav = nav_d.set_index("date")["benchmark_nav"]
     sb1 = run_sb1(
         open_panel=sb1_open,
@@ -453,6 +504,7 @@ def main() -> None:
         start=start,
         end=end,
         coverage=sb1_coverage,
+        pre_bond_proxy_code=pre_bond_proxy_code,
     )
 
     nav = pd.DataFrame(
@@ -520,6 +572,7 @@ def main() -> None:
         "sb1_weights": SB1_WEIGHTS,
         "rebalance_months": sorted(REBALANCE_MONTHS),
         "rebalance_threshold": REBALANCE_THRESHOLD,
+        "pre_bond_proxy_code": pre_bond_proxy_code,
         "cost_one_way": args.cost_one_way,
         "d": summary_d,
         "sb1": sb1.summary,
