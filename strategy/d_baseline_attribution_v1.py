@@ -1075,12 +1075,12 @@ def classify_delta(delta_annual: float, delta_mdd_improvement: float, delta_shar
     positive = (delta_annual >= 0.005 and delta_sharpe >= -1e-12) or delta_mdd_improvement >= 0.01
     negative = delta_annual < -0.005 or delta_mdd_improvement < -0.01
     if positive and negative:
-        return "two-sided significant: offensive positive contribution with MDD cost"
+        return "双向显著：进攻性正贡献，同时付出 MDD 代价"
     if positive:
-        return "positive"
+        return "正贡献"
     if negative:
-        return "negative"
-    return "negligible"
+        return "负贡献"
+    return "可忽略"
 
 
 def ci_lookup(bootstrap_ci: pd.DataFrame, variant: str, metric: str) -> float | None:
@@ -1140,15 +1140,15 @@ def rulec_decision(summary: pd.DataFrame, stress: pd.DataFrame) -> str:
         if len(positive) < 3 or (total > 0 and top2_share >= 0.80):
             windows = ", ".join([str(window) for window in positive.index.tolist()]) if len(positive) else "no named stress window"
             return (
-                "RuleC_clean full-sample MDD improvement is material, but stress-window relief is concentrated in "
-                f"{windows}; label it historical-event repair/specific patch, not generalized risk control."
+                "RuleC_clean 的全样本 MDD 改善是实质性的，但压力窗口改善集中在 "
+                f"{windows}；应标注为历史事件修复/特定补丁，而不是泛化风控机制。"
             )
-        return "MDD improvement is material and spread across stress windows; label RuleC_clean as generalized risk-control contribution."
+        return "MDD 改善是实质性的，且分布在多个压力窗口；可标注为泛化风控贡献。"
     if mdd_improvement < 0.02:
-        return "RuleC_clean MDD improvement is below the pre-registered 2pct threshold; label contribution as not significant."
+        return "RuleC_clean 的 MDD 改善低于预注册 2pct 阈值；贡献不显著。"
     if annual_delta < -0.005 and mdd_improvement < 0.01:
-        return "RuleC_clean lowers CAGR without enough MDD relief; label as over-risk-control."
-    return "RuleC_clean result is mixed; keep the pre-registered thresholds in the interpretation."
+        return "RuleC_clean 降低 CAGR 且 MDD 改善不足；判定为过度风控。"
+    return "RuleC_clean 结果混合；按预注册阈值谨慎解释。"
 
 
 def format_metric(value: float | int | None, percent: bool = False, digits: int = 2) -> str:
@@ -1169,9 +1169,10 @@ def bootstrap_interval_line(bootstrap_ci: pd.DataFrame, metric: str) -> str:
     separated = v5_low > v1_high
     percent = metric in {"annual_ret", "MDD"}
     status = "separated" if separated else "overlap"
+    status_cn = "已分离" if separated else "区间重叠"
     return (
-        f"- {metric}: V1 CI high {format_metric(v1_high, percent)}, "
-        f"V5 CI low {format_metric(v5_low, percent)}; {status}."
+        f"- {metric}: V1 CI 上界 {format_metric(v1_high, percent)}，"
+        f"V5 CI 下界 {format_metric(v5_low, percent)}；{status_cn}。"
     )
 
 
@@ -1184,10 +1185,10 @@ def complexity_note_from_bootstrap(bootstrap_ci: pd.DataFrame) -> str:
             continue
         checks.append(float(v5["ci_low"].iloc[0]) > float(v1["ci_high"].iloc[0]))
     if checks and all(checks):
-        return "V5 is separated above V1 across the checked bootstrap intervals."
+        return "V5 在已检查的 bootstrap 区间上均高于 V1，存在统计分离。"
     return (
-        "V5 and V1 bootstrap intervals overlap on at least one core metric; do not claim statistical separation. "
-        "Treat the higher point estimate as economically meaningful but statistically not fully separated in this 11-year sample."
+        "V5 与 V1 的 bootstrap 区间在核心指标上存在重叠，不能声称统计分离。"
+        "V5 的点估计优势具有经济意义，但在这 11 年样本内统计证据仍不充分。"
     )
 
 
@@ -1197,15 +1198,21 @@ def stress_rulec_lines(stress: pd.DataFrame) -> list[str]:
     lines = []
     for window, value in improvements.items():
         clean_value = 0.0 if abs(float(value)) <= 1e-10 else float(value)
-        lines.append(f"- {window}: RuleC MDD improvement {format_metric(clean_value, True)}.")
+        lines.append(f"- {window}: RuleC MDD 改善 {format_metric(clean_value, True)}。")
     return lines
 
 
 def seed_lines(runtime: dict[str, object]) -> list[str]:
     formal_seeds = runtime.get("formal_seeds", {})
     if not isinstance(formal_seeds, dict) or not formal_seeds:
-        return [f"- base seed: {runtime.get('seed')}."]
+        return [f"- 基础 seed: {runtime.get('seed')}。"]
     return [f"- {variant}: {seed}" for variant, seed in formal_seeds.items()]
+
+
+def ratio_text(numerator: int | float, denominator: int | float) -> str:
+    if denominator == 0:
+        return "NA"
+    return f"{float(numerator) / float(denominator):.1f}:1"
 
 
 def write_decision_memo(
@@ -1239,28 +1246,33 @@ def write_decision_memo(
     ]
     rulec_stress_lines = stress_rulec_lines(stress)
     formal_seed_lines = seed_lines(runtime)
+    selected_reason = str(runtime.get("selected_reason"))
+    selected_reason_cn = {
+        "estimated target runtime <= threshold": "估算正式运行耗时不超过阈值",
+        "estimated target runtime > threshold; fallback B selected": "估算正式运行耗时超过阈值，改用 fallback B",
+    }.get(selected_reason, selected_reason)
 
     decision_lines = []
     for _, row in decisions.iterrows():
-        boundary = " Boundary contribution under bootstrap CI." if bool(row["bootstrap_boundary"]) else ""
+        boundary = " 该贡献处于 bootstrap CI 边界范围内。" if bool(row["bootstrap_boundary"]) else ""
         decision_lines.append(
             f"- `{row['step']}`: {row['classification']}; "
-            f"CAGR delta {format_metric(row['delta_annual_ret'], True)}, "
-            f"MDD improvement {format_metric(row['delta_mdd_improvement'], True)}, "
-            f"Sharpe delta {format_metric(row['delta_sharpe'])}.{boundary}"
+            f"CAGR 变化 {format_metric(row['delta_annual_ret'], True)}，"
+            f"MDD 改善 {format_metric(row['delta_mdd_improvement'], True)}，"
+            f"Sharpe 变化 {format_metric(row['delta_sharpe'])}。{boundary}"
         )
 
-    text = f"""# D Baseline Attribution V1 Decision Memo
+    text = f"""# D策略基线归因 V1 决策备忘录
 
-## Executive Summary
+## 核心结论
 
-- Baseline alignment pass: `{alignment.get('pass')}`; max NAV diff = `{alignment.get('max_abs_nav_diff')}`.
-- V1 MA200 switch CAGR/MDD/Sharpe: {format_metric(v1['annual_ret'], True)} / {format_metric(v1['MDD'], True)} / {format_metric(v1['sharpe'])}.
-- V5 full D RuleC_clean CAGR/MDD/Sharpe/Calmar: {format_metric(v5['annual_ret'], True)} / {format_metric(v5['MDD'], True)} / {format_metric(v5['sharpe'])} / {format_metric(v5['calmar'])}.
-- RuleC_clean lifts Calmar from V4 {format_metric(summary_indexed.loc['V4_bear_momentum', 'calmar'])} to V5 {format_metric(v5['calmar'])}; this is the clearest risk-adjusted value signal.
-- Complexity note: {v5_complexity_note}
+- 基线对齐：`{alignment.get('pass')}`；最大 NAV 差异 = `{alignment.get('max_abs_nav_diff')}`。
+- V1 MA200 牛熊切换 CAGR/MDD/Sharpe：{format_metric(v1['annual_ret'], True)} / {format_metric(v1['MDD'], True)} / {format_metric(v1['sharpe'])}。
+- V5 完整 D RuleC_clean CAGR/MDD/Sharpe/Calmar：{format_metric(v5['annual_ret'], True)} / {format_metric(v5['MDD'], True)} / {format_metric(v5['sharpe'])} / {format_metric(v5['calmar'])}。
+- RuleC_clean 将 Calmar 从 V4 的 {format_metric(summary_indexed.loc['V4_bear_momentum', 'calmar'])} 提升到 V5 的 {format_metric(v5['calmar'])}；这是 RuleC 最清晰的风险调整收益价值。
+- 复杂度结论：{v5_complexity_note}
 
-## Methods
+## 方法口径
 
 ### 期末估值口径
 所有变体期末按收盘价估值，生成 end_of_backtest trade row，不扣卖出成本。
@@ -1281,60 +1293,74 @@ V2 不是永久防守策略。止损触发后买入 511010，重新受 10 日最
 分别记录信号层（盘后目标选择）和交易层（实际成交）的 518880/511010 选择次数，
 以区分\"动量信号偶尔指向黄金\"与\"实际交易中真的切换到黄金\"。
 
-Bootstrap adopted `B={runtime.get('selected_B')}` because {runtime.get('selected_reason')}.
-`block_length=20` matches the strategy momentum window and preserves short-term autocorrelation; it may understate quarterly-or-longer dependency and can be optimistic for tail risk.
+Bootstrap 正式采用 `B={runtime.get('selected_B')}`，原因：{selected_reason_cn}。
+`block_length=20` 与策略 20 日动量窗口一致，主要保留短期自相关结构；它可能低估季度以上依赖结构，因此尾部风险估计可能偏乐观。
 
-### Bootstrap CI Separation Check
-Correct separation requires V5 CI low to exceed V1 CI high, not only the V5 observed point estimate to exceed V1 CI high.
+### Bootstrap CI 分离检验
+正确的统计分离标准是 V5 CI 下界高于 V1 CI 上界，而不是只看 V5 点估计是否高于 V1 CI 上界。
 {chr(10).join(bootstrap_lines)}
-Conclusion: V5 point estimates are much better than V1, but the 90% bootstrap intervals overlap; the complex D stack is not statistically separated from V1 on this bootstrap test.
+结论：V5 点估计显著优于 V1，但 90% bootstrap CI 存在重叠；在本次 bootstrap 检验下，不能声称复杂 D 规则栈相对 V1 已经统计分离。
 
-## Pre-Registered Step Decisions
+## 预注册分层判断
 
 {chr(10).join(decision_lines)}
 
-## V2-V1 Compound Attribution
+## V2-V1 复合归因
 
-V2-V1 introduces two mechanisms at once: (a) -7% close-to-close daily stop, and (b) 10-day minimum holding discipline.
-Therefore this step is interpreted as the combined stop/min-hold execution shell, not as pure stop-loss attribution.
+V2-V1 同时引入两个机制：(a) -7% close-to-close 单日止损，(b) 10 日最小持仓纪律。
+因此这一层只能解释为“止损/最小持仓执行壳”的合并贡献，不能单独归因于止损机制。
 
-- V1 annual trade count: {format_metric(summary_indexed.loc['V1_ma200_switch', 'annual_trade_count'])}
-- V2 annual trade count: {format_metric(v2['annual_trade_count'])}
+- V1 年化交易次数: {format_metric(summary_indexed.loc['V1_ma200_switch', 'annual_trade_count'])}
+- V2 年化交易次数: {format_metric(v2['annual_trade_count'])}
 - V2 min_hold_skip_count: {int(v2_diag['min_hold_skip_count'])}
 - V2 daily_stop_exit_count: {int(v2_diag['daily_stop_exit_count'])}
 
-If the V2-V1 contribution is positive while stop exits are sparse and min-hold skips are high, read it primarily as reduced MA200 whipsaw friction.
+如果 V2-V1 为正，同时止损退出次数较少、min_hold_skip_count 较高，应优先解释为执行纪律壳减少了 MA200 附近的 whipsaw 摩擦。
 
-## Min-Hold Execution Discipline Risk
+## 最小持仓执行纪律风险
 
 - V2 min_hold_skip_count: {int(v2_diag['min_hold_skip_count'])}
 - V3 min_hold_skip_count: {int(v3_diag['min_hold_skip_count'])}
 - V4 min_hold_skip_count: {int(v4_diag['min_hold_skip_count'])}
 - V5 min_hold_skip_count: {int(v5_diag['min_hold_skip_count'])}
 
-The high V4/V5 skip count means many potential switches were blocked by the 10-day holding discipline.
-This is not a code defect, but live execution should log every blocked switch so the operator can audit whether discipline is being followed when momentum leaders change before the hold window expires.
+V4/V5 的 skip count 较高，意味着很多潜在换仓被 10 日最小持仓纪律拦截。
+这不是代码缺陷，但实盘应记录每一次被拦截的潜在换仓，用于审计当动量冠军提前变化时，操作者是否严格执行持仓纪律。
 
-## Bear Rotation Diagnostics
+## 熊市轮动诊断
 
-- V4 bear signal selections: 518880={int(v4_diag['n_bear_518880_selected_signals'])}, 511010={int(v4_diag['n_bear_511010_selected_signals'])}, double-negative={int(v4_diag['n_bear_double_negative_signals'])}.
-- V4 bear trade selections: 518880={int(v4_diag['n_bear_518880_selected_trades'])}, 511010={int(v4_diag['n_bear_511010_selected_trades'])}, double-negative={int(v4_diag['n_bear_double_negative_trades'])}.
-- V5 bear signal selections: 518880={int(v5_diag['n_bear_518880_selected_signals'])}, 511010={int(v5_diag['n_bear_511010_selected_signals'])}, double-negative={int(v5_diag['n_bear_double_negative_signals'])}.
-- V5 bear trade selections: 518880={int(v5_diag['n_bear_518880_selected_trades'])}, 511010={int(v5_diag['n_bear_511010_selected_trades'])}, double-negative={int(v5_diag['n_bear_double_negative_trades'])}.
+- V4 熊市信号选择: 518880={int(v4_diag['n_bear_518880_selected_signals'])}, 511010={int(v4_diag['n_bear_511010_selected_signals'])}, 双负={int(v4_diag['n_bear_double_negative_signals'])}.
+- V4 熊市实际成交选择: 518880={int(v4_diag['n_bear_518880_selected_trades'])}, 511010={int(v4_diag['n_bear_511010_selected_trades'])}, 双负={int(v4_diag['n_bear_double_negative_trades'])}.
+- V5 熊市信号选择: 518880={int(v5_diag['n_bear_518880_selected_signals'])}, 511010={int(v5_diag['n_bear_511010_selected_signals'])}, 双负={int(v5_diag['n_bear_double_negative_signals'])}.
+- V5 熊市实际成交选择: 518880={int(v5_diag['n_bear_518880_selected_trades'])}, 511010={int(v5_diag['n_bear_511010_selected_trades'])}, 双负={int(v5_diag['n_bear_double_negative_trades'])}.
+- V4 518880 信号/成交比: {int(v4_diag['n_bear_518880_selected_signals'])}:{int(v4_diag['n_bear_518880_selected_trades'])} = {ratio_text(v4_diag['n_bear_518880_selected_signals'], v4_diag['n_bear_518880_selected_trades'])}.
+- V5 518880 信号/成交比: {int(v5_diag['n_bear_518880_selected_signals'])}:{int(v5_diag['n_bear_518880_selected_trades'])} = {ratio_text(v5_diag['n_bear_518880_selected_signals'], v5_diag['n_bear_518880_selected_trades'])}.
 
-## RuleC_clean Interpretation
+大部分熊市黄金动量信号没有形成实际交易，因为 T+1、趋势切换、已有持仓以及 10 日最小持仓规则会在执行前过滤掉很多信号变化。
+
+## RuleC_clean 解释
 
 {rulec_text}
 
-Stress-window MDD attribution:
+压力窗口 MDD 归因：
 {chr(10).join(rulec_stress_lines)}
 
-RuleC_clean's full-sample MDD improvement is real, but the named stress-window improvement occurs only in `2015_crash`.
-It should be described as 2015-style overheat/tail-event repair, not a broadly demonstrated cross-regime risk mechanism.
+RuleC_clean 的全样本 MDD 改善是真实的，但命名压力窗口中的改善只发生在 `2015_crash`。
+它应被描述为“2015 式过热/尾部事件修复”，而不是跨市场环境均已验证的通用风险机制。
 
-RuleC_clean's 25% overheat threshold was fixed before this attribution run. This Step 2 analysis does not optimize thresholds or introduce parameter search.
+RuleC_clean 的 25% 过热阈值在本次归因前已冻结。本 Step 2 分析不优化阈值，也不引入参数搜索。
 
-## Output Files
+## 策略脆弱性总结
+
+D 策略表现依赖若干市场结构和执行假设。如果这些条件弱化，实盘表现可能明显恶化：
+
+- 牛市板块轮动效应必须继续存在；V3-V2 是最大的 CAGR 增量来源，但代价是 MDD 恶化。
+- 熊市黄金/国债轮动必须在执行过滤后仍能贡献收益；很多 518880 信号在成交前被过滤。
+- RuleC_clean 应被视为 2015 式过热保护，而不是已证明的跨环境回撤压制器。
+- 10 日最小持仓纪律必须被稳定执行；V4/V5 存在大量被拦截的换仓信号。
+- Bootstrap 证据没有在核心指标上把 V5 与 V1 统计分离，因此不能过度宣称点估计优势。
+
+## 输出文件
 
 - `attribution_summary.csv`
 - `attribution_annual_returns.csv`
@@ -1347,7 +1373,7 @@ RuleC_clean's 25% overheat threshold was fixed before this attribution run. This
 - `bootstrap_runtime.json`
 - `v5_alignment_check.json`
 """
-    (output_dir / "decision_memo.md").write_text(text, encoding="utf-8")
+    (output_dir / "decision_memo.md").write_text(text, encoding="utf-8-sig")
 
 
 def save_outputs(
