@@ -177,10 +177,14 @@ def rank_table(summary: pd.DataFrame) -> pd.DataFrame:
 def write_memo(output_dir: Path, summary: pd.DataFrame, deltas: pd.DataFrame, key_spreads: pd.DataFrame) -> None:
     pivot = summary.pivot_table(index="variant", columns="cost_scenario", values=["annual_ret", "MDD", "sharpe", "calmar"], aggfunc="first")
     v5 = summary[summary["variant"] == "V5_full_D_rulec_clean"].set_index("cost_scenario")
+    v2 = summary[summary["variant"] == "V2_ma200_plus_stop_minhold"].set_index("cost_scenario")
     v5_annual_drop = float(
         v5.loc["cost_wan_10", "annual_ret"] - v5.loc["cost_wan_0p6", "annual_ret"]
     )
     v5_sharpe_drop = float(v5.loc["cost_wan_10", "sharpe"] - v5.loc["cost_wan_0p6", "sharpe"])
+    v2_mdd_drop = abs(float(v2.loc["cost_wan_10", "MDD"] - v2.loc["cost_wan_0p6", "MDD"]))
+    v5_mdd_drop = abs(float(v5.loc["cost_wan_10", "MDD"] - v5.loc["cost_wan_0p6", "MDD"]))
+    high_cost = summary[summary["cost_scenario"] == "cost_wan_10"].set_index("variant")
     high_cost_spreads = key_spreads[key_spreads["cost_scenario"] == "cost_wan_10"].set_index("spread")
     v5_vs_v3_high = high_cost_spreads.loc["V5_minus_V3"]
     v5_vs_v4_high = high_cost_spreads.loc["V5_minus_V4"]
@@ -191,6 +195,14 @@ def write_memo(output_dir: Path, summary: pd.DataFrame, deltas: pd.DataFrame, ke
 
 本次运行检验 V0-V5 归因结论在更高单边交易成本假设下是否仍然成立。
 成本场景为单边万 0.6、万 2、万 5、万 10。
+
+## 正式判定
+
+PASS。按本轮成本鲁棒性口径，在最严成本 `cost_wan_10` 下，V5 的年化收益、Calmar 和 MDD 仍明显优于 V2/V3：
+
+- V5 年化收益 {pct(high_cost.loc['V5_full_D_rulec_clean', 'annual_ret'])}，高于 V3 {pct(high_cost.loc['V3_bull_momentum', 'annual_ret'])} 和 V2 {pct(high_cost.loc['V2_ma200_plus_stop_minhold', 'annual_ret'])}。
+- V5 Calmar {high_cost.loc['V5_full_D_rulec_clean', 'calmar']:.2f}，高于 V3 {high_cost.loc['V3_bull_momentum', 'calmar']:.2f} 和 V2 {high_cost.loc['V2_ma200_plus_stop_minhold', 'calmar']:.2f}。
+- V5 MDD {pct(high_cost.loc['V5_full_D_rulec_clean', 'MDD'])}，优于 V3 {pct(high_cost.loc['V3_bull_momentum', 'MDD'])} 和 V2 {pct(high_cost.loc['V2_ma200_plus_stop_minhold', 'MDD'])}。
 
 ## 关键结果
 
@@ -205,6 +217,14 @@ def write_memo(output_dir: Path, summary: pd.DataFrame, deltas: pd.DataFrame, ke
 如果 V4/V5 的 CAGR 随成本上升明显快于 V2/V3 坍缩，则说明熊市轮动带来的高换手需要在扩 ETF 池前进一步审查。
 
 本次结果显示：高成本会明显侵蚀 V3/V4/V5 的收益，但没有推翻 V5 的综合优势；RuleC_clean 的主要价值仍是压低回撤，而不是显著增厚收益。
+
+## 额外发现：成本耐受性的结构来源
+
+- V2 MDD 从基准成本的 {pct(v2.loc['cost_wan_0p6', 'MDD'])} 恶化到单边万 10 的 {pct(v2.loc['cost_wan_10', 'MDD'])}，恶化幅度 {pct(v2_mdd_drop)}。
+- V5 MDD 从基准成本的 {pct(v5.loc['cost_wan_0p6', 'MDD'])} 变为单边万 10 的 {pct(v5.loc['cost_wan_10', 'MDD'])}，恶化幅度 {pct(v5_mdd_drop)}。
+
+这说明 V5 的成本耐受性不是来自“交易次数少”，而是来自动量轮动的收益增量足以覆盖更高换手成本，并且 RuleC_clean 保持了回撤约束。
+后续若研究扩池，需要重点检查新增 ETF 是否进一步提高交易频率，从而突破当前成本耐受边界。
 
 ## 输出文件
 

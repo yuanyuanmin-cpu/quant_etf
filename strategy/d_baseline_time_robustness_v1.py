@@ -297,6 +297,7 @@ def key_values(
         "v4_minus_v3_largest_positive_year": int(conc.loc["V4_minus_V3", "largest_positive_year"]),
         "v4_minus_v3_largest_positive_share": float(conc.loc["V4_minus_V3", "largest_positive_share_of_positive"]),
         "v5_minus_v4_largest_abs_year": int(conc.loc["V5_minus_V4", "largest_abs_year"]),
+        "v5_minus_v4_largest_abs_delta": float(conc.loc["V5_minus_V4", "largest_abs_delta"]),
         "v5_minus_v4_largest_abs_share": float(conc.loc["V5_minus_V4", "largest_abs_share_of_abs_sum"]),
     }
 
@@ -310,36 +311,47 @@ def write_memo(
 ) -> None:
     values = key_values(time_spreads, loo_spreads, concentration)
     recent = time_summary[(time_summary["label"] == "recent_2025_2026") & (time_summary["variant"] == "V5_full_D_rulec_clean")].iloc[0]
-    text = f"""# D Baseline Time Robustness V1 Memo
+    text = f"""# D策略基线时间鲁棒性 V1 备忘录
 
-## Purpose
+## 目的
 
-This run tests whether the Step 2 attribution is stable across time slices, rolling 3-year windows, and leave-one-year-out samples.
-It uses the realized daily NAV series from the frozen V0-V5 attribution and does not re-optimize parameters or add rules.
+本次运行检验 Step 2 归因结论在时间切片、滚动 3 年窗口和 leave-one-year-out 样本下是否稳定。
+本分析只使用已冻结 V0-V5 归因的日净值序列，不重新优化参数，也不新增规则。
 
-## Key Results
+## 分析性质
 
-- Full-sample V5 minus V3 annual return delta: {pct(values['full_v5_minus_v3_annual_delta'])}.
-- Full-sample V5 minus V4 MDD improvement: {pct(values['full_v5_minus_v4_mdd_improvement'])}.
-- Post-2015 V5 minus V4 MDD improvement: {pct(values['post_2015_v5_minus_v4_mdd_improvement'])}.
-- Post-2021 V5 minus V4 MDD improvement: {pct(values['post_2021_v5_minus_v4_mdd_improvement'])}.
-- Leave-one-year-out V5 minus V4 MDD improvement range: {pct(values['leave_one_year_v5_minus_v4_mdd_improvement_min'])} to {pct(values['leave_one_year_v5_minus_v4_mdd_improvement_max'])}.
-- Leave-one-year-out V5 minus V3 annual return delta minimum: {pct(values['leave_one_year_v5_minus_v3_annual_delta_min'])}.
-- Recent 2025-2026 V5 annual return: {pct(recent['annual_ret'])}; MDD: {pct(recent['MDD'])}; Sharpe: {recent['sharpe']:.2f}.
+探索性辅助分析。该时间鲁棒性检查不是原 Step 2/Step 3 预注册主链的一部分，不作为参数调整、扩池或新增风控机制的依据。
+它的用途是帮助解释归因结论的时间集中度和样本依赖性；若未来要把它纳入正式研究链，需要单独预注册判定标准。
 
-## Concentration Diagnostics
+## 关键结果
 
-- V3-V2 largest positive annual marginal year: {values['v3_minus_v2_largest_positive_year']} with {values['v3_minus_v2_largest_positive_share']:.1%} of positive annual marginal sum.
-- V4-V3 largest positive annual marginal year: {values['v4_minus_v3_largest_positive_year']} with {values['v4_minus_v3_largest_positive_share']:.1%} of positive annual marginal sum.
-- V5-V4 largest absolute annual marginal year: {values['v5_minus_v4_largest_abs_year']} with {values['v5_minus_v4_largest_abs_share']:.1%} of absolute annual marginal sum.
+- 全样本 V5 相比 V3 的年化收益增量：{pct(values['full_v5_minus_v3_annual_delta'])}。
+- 全样本 V5 相比 V4 的 MDD 改善：{pct(values['full_v5_minus_v4_mdd_improvement'])}。
+- 去掉 2015 后，V5 相比 V4 的 MDD 改善：{pct(values['post_2015_v5_minus_v4_mdd_improvement'])}。
+- 2022 年以后，V5 相比 V4 的 MDD 改善：{pct(values['post_2021_v5_minus_v4_mdd_improvement'])}。
+- leave-one-year-out 下，V5 相比 V4 的 MDD 改善区间：{pct(values['leave_one_year_v5_minus_v4_mdd_improvement_min'])} 至 {pct(values['leave_one_year_v5_minus_v4_mdd_improvement_max'])}。
+- leave-one-year-out 下，V5 相比 V3 的年化收益增量最小值：{pct(values['leave_one_year_v5_minus_v3_annual_delta_min'])}。
+- recent_2025_2026 切片下，V5 年化收益：{pct(recent['annual_ret'])}；MDD：{pct(recent['MDD'])}；Sharpe：{recent['sharpe']:.2f}。
 
-## Interpretation Rules
+## 关键口径说明
 
-If V5 keeps positive V5-V3 annual-return spread in leave-one-year-out samples, the full strategy is not dependent on one calendar year for return dominance over bull-only momentum.
-If V5-V4 MDD improvement collapses after removing or starting after early crash years, RuleC_clean should be treated primarily as tail-risk repair rather than a broad return engine.
-If V4-V3 turns negative in many windows, bear rotation is opportunistic and needs monitoring before any ETF-pool expansion.
+- `recent_2025_2026` 不是 2025 单年，而是 {recent['effective_start']} 至 {recent['effective_end']} 的区间切片；{pct(recent['annual_ret'])} 是该区间按日净值复合后的年化收益，区间总收益为 {pct(recent['total_ret'])}，交易日数为 {int(recent['n_trading_days'])}。
+- `V5_minus_V4` 的 {values['v5_minus_v4_largest_abs_share']:.1%} 是年度收益边际贡献的绝对值集中度，不是 MDD 改善集中度。对应年份是 {values['v5_minus_v4_largest_abs_year']}，年度收益边际为 {pct(values['v5_minus_v4_largest_abs_delta'])}。
+- `attribution_stress_windows.csv` 当前没有 `2025_full` 压力窗口；其中 `2026_ytd` 是 2026-01-01 至 2026-06-09，不代表 2025 年。因此，2025 年有收益边际贡献，而已列压力窗口没有显示 2025 全年 MDD 改善，并不矛盾。
 
-## Files
+## 集中度诊断
+
+- V3-V2 最大正向年度边际来自 {values['v3_minus_v2_largest_positive_year']}，占正向年度边际总和的 {values['v3_minus_v2_largest_positive_share']:.1%}。
+- V4-V3 最大正向年度边际来自 {values['v4_minus_v3_largest_positive_year']}，占正向年度边际总和的 {values['v4_minus_v3_largest_positive_share']:.1%}。
+- V5-V4 最大绝对年度边际来自 {values['v5_minus_v4_largest_abs_year']}，占绝对年度边际总和的 {values['v5_minus_v4_largest_abs_share']:.1%}。
+
+## 解释规则
+
+如果 V5 在 leave-one-year-out 样本中仍保持 V5-V3 年化收益正差，则完整策略的收益优势不依赖单一日历年。
+如果去掉早期暴跌年份或从后续年份开始后 V5-V4 的 MDD 改善消失，则 RuleC_clean 应主要被视为尾部事件修复，而不是广义收益引擎。
+如果 V4-V3 在多个窗口转负，说明熊市轮动具有机会型特征，在扩 ETF 池前需要继续监控。
+
+## 输出文件
 
 - `time_slice_summary.csv`
 - `time_slice_key_spreads.csv`
@@ -350,7 +362,7 @@ If V4-V3 turns negative in many windows, bear rotation is opportunistic and need
 - `annual_marginal_concentration.csv`
 - `time_robustness_check.json`
 """
-    (output_dir / "decision_memo.md").write_text(text, encoding="utf-8")
+    (output_dir / "decision_memo.md").write_text(text, encoding="utf-8-sig")
 
 
 def parse_args() -> argparse.Namespace:
