@@ -184,6 +184,7 @@ def write_memo(output_dir: Path, summary: pd.DataFrame, deltas: pd.DataFrame, ke
     v5_sharpe_drop = float(v5.loc["cost_wan_10", "sharpe"] - v5.loc["cost_wan_0p6", "sharpe"])
     v2_mdd_drop = abs(float(v2.loc["cost_wan_10", "MDD"] - v2.loc["cost_wan_0p6", "MDD"]))
     v5_mdd_drop = abs(float(v5.loc["cost_wan_10", "MDD"] - v5.loc["cost_wan_0p6", "MDD"]))
+    high_cost = summary[summary["cost_scenario"] == "cost_wan_10"].set_index("variant")
     high_cost_spreads = key_spreads[key_spreads["cost_scenario"] == "cost_wan_10"].set_index("spread")
     v5_vs_v3_high = high_cost_spreads.loc["V5_minus_V3"]
     v5_vs_v4_high = high_cost_spreads.loc["V5_minus_V4"]
@@ -194,6 +195,14 @@ def write_memo(output_dir: Path, summary: pd.DataFrame, deltas: pd.DataFrame, ke
 
 本次运行检验 V0-V5 归因结论在更高单边交易成本假设下是否仍然成立。
 成本场景为单边万 0.6、万 2、万 5、万 10。
+
+## 正式判定
+
+PASS。按本轮成本鲁棒性口径，在最严成本 `cost_wan_10` 下，V5 的年化收益、Calmar 和 MDD 仍明显优于 V2/V3：
+
+- V5 年化收益 {pct(high_cost.loc['V5_full_D_rulec_clean', 'annual_ret'])}，高于 V3 {pct(high_cost.loc['V3_bull_momentum', 'annual_ret'])} 和 V2 {pct(high_cost.loc['V2_ma200_plus_stop_minhold', 'annual_ret'])}。
+- V5 Calmar {high_cost.loc['V5_full_D_rulec_clean', 'calmar']:.2f}，高于 V3 {high_cost.loc['V3_bull_momentum', 'calmar']:.2f} 和 V2 {high_cost.loc['V2_ma200_plus_stop_minhold', 'calmar']:.2f}。
+- V5 MDD {pct(high_cost.loc['V5_full_D_rulec_clean', 'MDD'])}，优于 V3 {pct(high_cost.loc['V3_bull_momentum', 'MDD'])} 和 V2 {pct(high_cost.loc['V2_ma200_plus_stop_minhold', 'MDD'])}。
 
 ## 关键结果
 

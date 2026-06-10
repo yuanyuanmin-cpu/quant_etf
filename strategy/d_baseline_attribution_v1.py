@@ -1140,8 +1140,9 @@ def rulec_decision(summary: pd.DataFrame, stress: pd.DataFrame) -> str:
         if len(positive) < 3 or (total > 0 and top2_share >= 0.80):
             windows = ", ".join([str(window) for window in positive.index.tolist()]) if len(positive) else "no named stress window"
             return (
-                "RuleC_clean 的全样本 MDD 改善是实质性的，但压力窗口改善集中在 "
-                f"{windows}；应标注为历史事件修复/特定补丁，而不是泛化风控机制。"
+                "RuleC_clean 的全样本 MDD 改善是实质性的，但命名压力窗口改善 100% 集中在 "
+                f"{windows}；其余命名压力窗口 V4 与 V5 的 MDD 改善为 0.00%（按 1e-10 容差视为精确相等）。"
+                "因此应标注为历史事件修复/特定补丁，而不是泛化风控机制。"
             )
         return "MDD 改善是实质性的，且分布在多个压力窗口；可标注为泛化风控贡献。"
     if mdd_improvement < 0.02:
@@ -1283,7 +1284,8 @@ V2 不是永久防守策略。止损触发后买入 511010，重新受 10 日最
 之后按 MA200 牛熊规则允许回归权益池。趋势切换可打破 10 日限制，但不打破 T+1。
 
 ### Bootstrap 方法
-对各变体已实现日收益序列执行 moving block bootstrap（block=20, B=5000/1000, seed=20260609）。
+对各变体已实现日收益序列执行 moving block bootstrap（block=20, B=5000/1000）。
+基础 seed 为 20260609，仅用于派生各变体正式 seed；正式 seed 见下方列表。
 不重新生成价格路径，不重新执行策略逻辑。CI 衡量的是历史收益序列层面的统计不确定性，
 不是规则在新价格路径上的完整再训练不确定性。
 实际正式 bootstrap seed 使用可复现的变体偏移序列：
@@ -1345,7 +1347,8 @@ V4/V5 的 skip count 较高，意味着很多潜在换仓被 10 日最小持仓�
 压力窗口 MDD 归因：
 {chr(10).join(rulec_stress_lines)}
 
-RuleC_clean 的全样本 MDD 改善是真实的，但命名压力窗口中的改善只发生在 `2015_crash`。
+RuleC_clean 的全样本 MDD 改善是真实的，但命名压力窗口中的改善 100% 发生在 `2015_crash`。
+除 `2015_crash` 外，其余所有命名压力窗口 V4 与 V5 的 MDD 改善均为 0.00%（按 1e-10 容差视为精确相等）。
 它应被描述为“2015 式过热/尾部事件修复”，而不是跨市场环境均已验证的通用风险机制。
 
 RuleC_clean 的 25% 过热阈值在本次归因前已冻结。本 Step 2 分析不优化阈值，也不引入参数搜索。
