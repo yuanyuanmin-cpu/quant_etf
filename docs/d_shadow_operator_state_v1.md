@@ -1,106 +1,129 @@
-# D Shadow Run Operator State Workflow V1
+# D Shadow Run 操作员状态闭环 V1
 
-Created: 2026-06-10
+创建日期：2026-06-10
 
-This document defines the operator-state governance layer for `D100 RuleC_clean` shadow run. It only governs execution audit and operator workflow. It does not expand the ETF pool, add risk controls, or change the 20-day momentum window.
+本文定义 `D100 RuleC_clean` shadow run 的操作员状态治理流程。它只负责实盘执行审计和操作流程，不扩 ETF 池、不新增风控机制、不调整 20 日动量窗口。
 
-## Authority Boundary
+## 权威边界
 
-`operator_state.json` is the formal account-state input. A normal shadow run reads it but never overwrites it.
+`operator_state.json` 是正式账户状态输入。常规 shadow run 只读取它，不会自动覆盖它。
 
-For no-trade days, the script may write `suggested_operator_state_YYYY-MM-DD.json`. The operator must explicitly promote that suggestion:
+无交易日时，脚本可以生成：
+
+```text
+suggested_operator_state_YYYY-MM-DD.json
+```
+
+操作员必须显式执行确认命令，才能把建议状态提升为正式状态：
 
 ```bash
 python3 strategy/d_shadow_run_v1.py --accept-state YYYY-MM-DD
 ```
 
-For the first official state, the operator may initialize from a genesis suggestion:
+首次建立正式状态链时，可以从 genesis 建议状态初始化：
 
 ```bash
 python3 strategy/d_shadow_run_v1.py --init-state YYYY-MM-DD
 ```
 
-`--accept-state` only works when all auto-inherit conditions are true. `--init-state` only works when no existing `operator_state.json` or `operator_state_history.jsonl` exists and the suggestion has `previous_state_hash = "genesis"`.
+`--accept-state` 只有在全部自动继承条件满足时才会成功。`--init-state` 只有在不存在 `operator_state.json` 和 `operator_state_history.jsonl`，且建议状态的 `previous_state_hash = "genesis"` 时才会成功。
 
-## State Dates
+## 日期语义
 
-`valid_for_shadow_date` is checked by exact equality:
+输入的 `operator_state.json` 使用精确日期匹配：
 
 ```text
 operator_state.valid_for_shadow_date == market_data_date
 ```
 
-If it does not match, the run is `WARN`, `pass_streak = 0`, and production action is forbidden.
+如果不匹配，当日 shadow run 标记为 `WARN`，`pass_streak = 0`，并禁止生产动作。
 
-For an input `operator_state.json`, `valid_for_pre_open_date` is also checked by exact equality against the same `market_data_date`. It records the pre-open session that this state was valid for before the close being audited.
+对输入状态来说，`valid_for_pre_open_date` 也精确匹配同一个 `market_data_date`。它表示该状态曾适用于当日开盘前，并被当日收盘后的 shadow 审计读取。
 
-For newly generated `pre_open_plan_YYYY-MM-DD.json` and `suggested_operator_state_YYYY-MM-DD.json`, `valid_for_pre_open_date` is set to the next planned trading date. Input-state validation and output-state generation therefore use different dates by design.
+对本次新生成的 `pre_open_plan_YYYY-MM-DD.json` 和 `suggested_operator_state_YYYY-MM-DD.json` 来说，`valid_for_pre_open_date` 会指向下一计划交易日。也就是说：
 
-## Hash And History
+```text
+输入 state：用于审计今天
+输出 plan/suggestion：用于准备明天
+```
 
-State hash is canonical JSON SHA256:
+这两个方向不要混用。
+
+## Hash 与历史链
+
+状态 hash 使用 canonical JSON SHA256：
 
 ```python
 json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 ```
 
-All `state_hash` fields are excluded recursively before hashing, so `change_log` can keep a state-hash snapshot without creating a circular hash.
+计算 hash 前，会递归排除所有层级中键名为 `state_hash` 的字段。这样 `change_log` 可以保留所属版本的 state hash，而不会形成循环 hash。
 
-`state_hash` in each `change_log` entry records the version hash of the final accepted `operator_state` this entry belongs to, not the hash of the state at the moment the entry was first written. This value is updated when `--accept-state` recomputes the canonical hash.
+`change_log` 每条记录里的 `state_hash` 表示“这条记录所属的最终 `operator_state` 版本 hash”，不是“这条记录最初写入瞬间的状态 hash”。当 `--accept-state` 提升建议状态并重新计算正式状态 hash 时，该值会更新为最终版本 hash。
 
-The first state uses:
+第一个正式状态使用：
 
 ```json
 "previous_state_hash": "genesis"
 ```
 
-Every promotion appends `operator_state_history.jsonl`. `operator_state.json` keeps only the latest 5 `change_log` entries; full history is in JSONL.
+每次正式状态提升都会追加 `operator_state_history.jsonl`。`operator_state.json` 只保留最近 5 条 `change_log`，完整历史以 JSONL 为准。
 
-After `--accept-state` or `--init-state` succeeds, the source suggestion file receives an `_accepted_as` block containing `accepted_at`, `operator_state_version`, `operator_state_hash`, `operator_state_path`, and `history_event`. The suggestion hash can differ from the final state hash because promotion updates formal state metadata before writing `operator_state.json`.
+`--accept-state` 或 `--init-state` 成功后，源 `suggested_operator_state_YYYY-MM-DD.json` 会追加 `_accepted_as`，包含：
 
-## Pass Streak
+```text
+accepted_at
+operator_state_version
+operator_state_hash
+operator_state_path
+history_event
+```
 
-`pass_streak` is derived from history and the current run. It is not stored as a formal field in `operator_state.json`.
+建议状态里的原始 hash 可以和最终 `operator_state.json` 的 hash 不同，因为提升时会更新正式状态元数据后再写入正式文件。
 
-Any reset event sets `pass_streak = 0`:
+## pass_streak
+
+`pass_streak` 是从 `operator_state_history.jsonl` 和当日 shadow run 派生出来的值，不作为正式字段存进 `operator_state.json`。
+
+任一 reset event 都会让 `pass_streak = 0`：
 
 - bootstrap
-- `shadow_status` not `PASS`
+- `shadow_status` 不是 `PASS`
 - `action_required = true`
 - `pending_order_after != null`
-- manual override
-- state mismatch
-- hash/history validation failure
+- 人工 override
+- 状态不匹配
+- hash/history 校验失败
 
-`pending_order_after != null` means any pending order exists, not only a failed or deferred pending order.
+这里的 `pending_order_after != null` 表示任何 pending 存在都会归零，不只是未执行或 defer 的 pending。
 
-## Approval
+## 人工授权
 
-Manual approval uses `valid_until_date`. It is valid only when:
+人工授权使用 `valid_until_date`。有效条件是：
 
 ```text
 market_data_date <= manual_approval.valid_until_date
 ```
 
-Any reset event invalidates approval immediately. Approval is still insufficient unless `pass_streak >= 3`.
+任何 reset event 都会立即使授权失效。即使授权仍在有效期内，也必须同时满足 `pass_streak >= 3` 才允许生产动作。
 
-## Pending And Pre-Open Plan
+## pending 与开盘计划
 
-`pre_open_plan_YYYY-MM-DD.json` is the operator checklist for the next planned session.
+`pre_open_plan_YYYY-MM-DD.json` 是次日开盘前操作清单。
 
-If a pending order is not executed:
+如果 pending order 未执行：
 
-- `resolution = defer_to_next_day` keeps the pending open and increments `pending_deferred_count`
-- `resolution = override_hold` or `manual_decision` ends the pending path and resets streak
-- `pending_deferred_count >= 2` sets `pending_max_defer_alert = true`
+- `resolution = defer_to_next_day`：pending 延续，`pending_deferred_count += 1`
+- `resolution = override_hold` 或 `manual_decision`：pending 结束，streak 归零
+- `pending_deferred_count >= 2`：触发 `pending_max_defer_alert = true`
 
-## Slippage
+## 滑点
 
-Current slippage audit uses:
+当前滑点审计口径：
 
 ```text
 planned_price_basis = signal_trigger_close
 slippage_vs_plan_bps = (actual_filled_price / planned_price - 1) * 10000
 ```
 
-The alert threshold is fixed at `5bps`. Slippage is an execution-audit field only and does not change strategy parameters or cost assumptions.
+滑点告警阈值固定为 `5bps`。滑点只进入执行审计，不反向修改策略参数或交易成本假设。

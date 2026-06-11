@@ -838,7 +838,7 @@ def latest_trade_state_from_replay(
             "state_hash": None,
             "change_log": [],
             "manual_state_source": "reference_replay_bootstrap",
-            "operator_note": "Bootstrap from frozen replay; audit-only, not a broker/operator state record.",
+            "operator_note": "从冻结回放 bootstrap 生成；仅供审计，不是券商或操作员确认的正式状态。",
         }
         return refresh_operator_state_hash(state)
     last = trades.iloc[-1]
@@ -858,7 +858,7 @@ def latest_trade_state_from_replay(
         "state_hash": None,
         "change_log": [],
         "manual_state_source": "reference_replay_bootstrap",
-        "operator_note": "Bootstrap from frozen replay; audit-only, not a broker/operator state record.",
+        "operator_note": "从冻结回放 bootstrap 生成；仅供审计，不是券商或操作员确认的正式状态。",
     }
     return refresh_operator_state_hash(state)
 
@@ -1355,7 +1355,7 @@ def build_suggested_operator_state(
         "state_hash": None,
         "change_log": change_log[-CHANGE_LOG_MAX_ENTRIES:],
         "manual_state_source": "suggested_operator_state_pending_acceptance",
-        "operator_note": "Suggested by shadow run; promote explicitly with --accept-state or --init-state.",
+        "operator_note": "由 shadow run 生成的建议状态；需用 --accept-state 或 --init-state 显式提升为正式状态。",
     }
     operator_state = refresh_operator_state_hash(operator_state)
     return {
@@ -1600,6 +1600,50 @@ def format_pct(value: Any) -> str:
     return "" if num is None else f"{num * 100:.2f}%"
 
 
+ACCEPTANCE_LABELS = {
+    "data_latest_dates_aligned": "ETF 最新日期一致",
+    "market_data_is_latest": "本次 market_data_date 为最新共同日期",
+    "required_etfs_complete": "必需 ETF 数据完整",
+    "price_adjustment_510500_checked": "510500 复权治理已核对",
+    "rule_path_explainable": "规则路径可解释",
+    "production_replay_alignment": "生产回放对齐",
+    "reference_alignment": "冻结基线对齐",
+    "state_complete": "operator_state 字段完整",
+    "state_not_bootstrapped": "未使用 bootstrap 状态",
+    "state_match": "operator_state 与 replay 状态匹配",
+    "state_valid_for_shadow_date": "operator_state 日期适用于本次 shadow",
+    "operator_state_hash_chain_valid": "operator_state hash/history 链有效",
+}
+
+PRODUCTION_CONDITION_LABELS = {
+    "shadow_status_pass": "shadow 状态为 PASS",
+    "state_match": "状态匹配",
+    "operator_state_hash_chain_valid": "状态 hash/history 链有效",
+    "not_blocked_by_t1": "无 T+1 阻断",
+    "no_pending_order_after": "无待执行 pending",
+    "no_manual_override": "无人工 override",
+    "pass_streak_met": "连续 PASS 天数达到门槛",
+    "manual_approval_valid": "人工授权有效",
+}
+
+
+def bool_text(value: Any) -> str:
+    return "是" if bool(value) else "否"
+
+
+def labeled_checks(checks: dict[str, Any], labels: dict[str, str]) -> list[str]:
+    return [f"- {labels.get(key, key)} (`{key}`): `{str(value).lower()}`" for key, value in checks.items()]
+
+
+def display_operator_note(value: Any) -> str:
+    note = "" if value is None else str(value)
+    translations = {
+        "Bootstrap from frozen replay; audit-only, not a broker/operator state record.": "从冻结回放 bootstrap 生成；仅供审计，不是券商或操作员确认的正式状态。",
+        "Suggested by shadow run; promote explicitly with --accept-state or --init-state.": "由 shadow run 生成的建议状态；需用 --accept-state 或 --init-state 显式提升为正式状态。",
+    }
+    return translations.get(note, note)
+
+
 def write_report(output_dir: Path, record: dict[str, Any]) -> Path:
     rule = record["rule_log"]
     acceptance = record["acceptance"]
@@ -1610,84 +1654,93 @@ def write_report(output_dir: Path, record: dict[str, Any]) -> Path:
     operator_workflow = record["operator_workflow"]
     pending_after = rule.get("pending_order_after")
     lines = [
-        f"# D100 RuleC_clean Shadow Report {record['market_data_date']}",
+        f"# D100 RuleC_clean Shadow 执行审计日报 {record['market_data_date']}",
         "",
-        f"- run_date: `{record['run_date']}`",
-        f"- market_data_date: `{record['market_data_date']}`",
-        f"- strategy_id: `{record['strategy_id']}`",
-        f"- baseline: `{BASELINE_ID}`",
-        f"- git_commit: `{record['git_commit']}`",
-        f"- shadow_status: `{acceptance['shadow_status']}`",
-        f"- production_action_allowed: `{str(prod_allowed).lower()}`",
+        f"- 运行日期 (`run_date`): `{record['run_date']}`",
+        f"- 数据日期 (`market_data_date`): `{record['market_data_date']}`",
+        f"- 策略 ID (`strategy_id`): `{record['strategy_id']}`",
+        f"- 冻结基线: `{BASELINE_ID}`",
+        f"- 代码提交 (`git_commit`): `{record['git_commit']}`",
+        f"- Shadow 状态: `{acceptance['shadow_status']}`",
+        f"- 是否允许生产动作: `{str(prod_allowed).lower()}`",
         "",
-        "## Input State",
+        "## 输入状态",
         "",
-        f"- current_holding: `{state.get('current_holding')}`",
-        f"- current_weights: `{json.dumps(json_ready(state.get('current_weights')), ensure_ascii=False)}`",
-        f"- last_trade_date: `{state.get('last_trade_date')}`",
-        f"- days_since_last_trade: `{state_check.get('days_since_last_trade')}`",
-        f"- pending_order_before: `{json.dumps(json_ready(state.get('pending_order_before')), ensure_ascii=False)}`",
-        f"- valid_for_shadow_date: `{state.get('valid_for_shadow_date')}`",
-        f"- valid_for_shadow_date_matches: `{str(state_check.get('valid_for_shadow_date_matches')).lower()}`",
-        f"- state_match: `{str(state_check.get('state_match')).lower()}`",
-        f"- operator_state_hash_valid: `{str(state_check.get('operator_state_hash_valid')).lower()}`",
-        f"- operator_state_hash_chain_valid: `{str(state_check.get('operator_state_hash_chain_valid')).lower()}`",
-        f"- manual_state_source: `{state.get('manual_state_source')}`",
-        f"- operator_note: {state.get('operator_note') or ''}",
-        f"- data_source: `{rule.get('data_source')}`",
-        f"- price_adjustment_verified: `{str(rule.get('price_adjustment_verified')).lower()}`",
+        f"- 当前持仓 (`current_holding`): `{state.get('current_holding')}`",
+        f"- 当前权重 (`current_weights`): `{json.dumps(json_ready(state.get('current_weights')), ensure_ascii=False)}`",
+        f"- 上次交易日 (`last_trade_date`): `{state.get('last_trade_date')}`",
+        f"- 距上次交易日数: `{state_check.get('days_since_last_trade')}`",
+        f"- 开盘前 pending (`pending_order_before`): `{json.dumps(json_ready(state.get('pending_order_before')), ensure_ascii=False)}`",
+        f"- 状态适用 shadow 日期 (`valid_for_shadow_date`): `{state.get('valid_for_shadow_date')}`",
+        f"- 日期是否匹配: `{str(state_check.get('valid_for_shadow_date_matches')).lower()}`",
+        f"- 状态是否匹配 replay: `{str(state_check.get('state_match')).lower()}`",
+        f"- 状态 hash 是否有效: `{str(state_check.get('operator_state_hash_valid')).lower()}`",
+        f"- 状态 hash/history 链是否有效: `{str(state_check.get('operator_state_hash_chain_valid')).lower()}`",
+        f"- 状态来源 (`manual_state_source`): `{state.get('manual_state_source')}`",
+        f"- 操作员备注: {display_operator_note(state.get('operator_note'))}",
+        f"- 数据源: `{rule.get('data_source')}`",
+        f"- 复权核对通过: `{str(rule.get('price_adjustment_verified')).lower()}`",
         "",
-        "## Rule Path",
+        "## 规则路径",
         "",
-        f"- MA200: close `{rule.get('ma200_close')}`, ma200 `{rule.get('ma200_value')}`, status `{rule.get('ma200_status')}`",
-        f"- raw_momentum_target: `{rule.get('raw_momentum_target')}` {rule.get('raw_momentum_target_name') or ''} / mode `{rule.get('raw_target_mode')}`",
-        f"- RuleC: triggered `{str(rule.get('rulec_triggered')).lower()}`, distance `{format_pct(rule.get('rulec_distance_to_ma200'))}`, boundary_alert `{str(rule.get('rulec_boundary_alert')).lower()}`, weights `{json.dumps(json_ready(rule.get('rulec_target_weights')), ensure_ascii=False)}`",
-        f"- daily_stop: signal `{str(rule.get('daily_stop_signal')).lower()}`, entry_day_exempt `{str(rule.get('daily_stop_entry_day_exempt')).lower()}`, exit_candidate `{rule.get('daily_stop_exit_candidate')}`",
-        f"- min_hold: blocked `{str(rule.get('min_hold_blocked')).lower()}`, remaining_days `{rule.get('min_hold_remaining_days')}`",
-        f"- min_hold_skip_detail: `{json.dumps(json_ready(rule.get('min_hold_skip_detail')), ensure_ascii=False)}`",
-        f"- 518880_filter_reason: `{rule.get('filter_reason')}`",
-        f"- pending_order_after: `{json.dumps(json_ready(pending_after), ensure_ascii=False)}`",
-        f"- final_executable_target: `{rule.get('final_executable_target')}` {rule.get('final_executable_target_name') or ''}",
-        f"- final_executable_weights: `{json.dumps(json_ready(rule.get('final_executable_weights')), ensure_ascii=False)}`",
-        f"- action_required: `{str(rule.get('action_required')).lower()}`",
+        f"- MA200: 收盘 `{rule.get('ma200_close')}`, MA200 `{rule.get('ma200_value')}`, 状态 `{rule.get('ma200_status')}`",
+        f"- 原始动量目标: `{rule.get('raw_momentum_target')}` {rule.get('raw_momentum_target_name') or ''} / 模式 `{rule.get('raw_target_mode')}`",
+        f"- RuleC: 触发 `{str(rule.get('rulec_triggered')).lower()}`, 距 MA200 `{format_pct(rule.get('rulec_distance_to_ma200'))}`, 边界提醒 `{str(rule.get('rulec_boundary_alert')).lower()}`, 权重 `{json.dumps(json_ready(rule.get('rulec_target_weights')), ensure_ascii=False)}`",
+        f"- 单日止损: 信号 `{str(rule.get('daily_stop_signal')).lower()}`, 建仓日豁免 `{str(rule.get('daily_stop_entry_day_exempt')).lower()}`, 候选退出目标 `{rule.get('daily_stop_exit_candidate')}`",
+        f"- 最小持仓: 阻断 `{str(rule.get('min_hold_blocked')).lower()}`, 剩余天数 `{rule.get('min_hold_remaining_days')}`",
+        f"- 最小持仓细节: `{json.dumps(json_ready(rule.get('min_hold_skip_detail')), ensure_ascii=False)}`",
+        f"- 518880 过滤原因: `{rule.get('filter_reason')}`",
+        f"- 收盘后 pending (`pending_order_after`): `{json.dumps(json_ready(pending_after), ensure_ascii=False)}`",
+        f"- 最终可执行目标: `{rule.get('final_executable_target')}` {rule.get('final_executable_target_name') or ''}",
+        f"- 最终可执行权重: `{json.dumps(json_ready(rule.get('final_executable_weights')), ensure_ascii=False)}`",
+        f"- 是否需要动作 (`action_required`): `{str(rule.get('action_required')).lower()}`",
         "",
-        "## Acceptance",
+        "## 验收检查",
         "",
     ]
-    for key, value in acceptance["checks"].items():
-        lines.append(f"- {key}: `{str(value).lower()}`")
+    lines.extend(labeled_checks(acceptance["checks"], ACCEPTANCE_LABELS))
     if acceptance["hard_failures"]:
-        lines.extend(["", "Hard failures:"])
+        lines.extend(["", "硬失败项:"])
         lines.extend(f"- `{item}`" for item in acceptance["hard_failures"])
     if acceptance["warnings"]:
-        lines.extend(["", "Warnings:"])
+        lines.extend(["", "警告项:"])
         lines.extend(f"- `{item}`" for item in acceptance["warnings"])
     lines.extend(
         [
             "",
-            "## Alignment",
+            "## 对齐结果",
             "",
-            f"- production_replay_alignment: `{json.dumps(json_ready(record['production_alignment']), ensure_ascii=False)}`",
-            f"- frozen_reference_alignment: `{json.dumps(json_ready(record['reference_alignment']), ensure_ascii=False)}`",
+            f"- 生产回放对齐: `{json.dumps(json_ready(record['production_alignment']), ensure_ascii=False)}`",
+            f"- 冻结参考对齐: `{json.dumps(json_ready(record['reference_alignment']), ensure_ascii=False)}`",
             "",
-            "## Production Gate",
+            "## 生产授权门槛",
             "",
-            f"- pass_streak: `{production_gate.get('pass_streak')}`",
-            f"- streak_reset_reasons: `{json.dumps(json_ready(production_gate.get('streak_reset_reasons')), ensure_ascii=False)}`",
-            f"- production_governance: `{json.dumps(json_ready(record['production_governance']), ensure_ascii=False)}`",
+            f"- 连续 PASS 天数 (`pass_streak`): `{production_gate.get('pass_streak')}`",
+            f"- streak 重置原因: `{json.dumps(json_ready(production_gate.get('streak_reset_reasons')), ensure_ascii=False)}`",
+            f"- 人工授权状态: `{json.dumps(json_ready(production_gate.get('manual_approval')), ensure_ascii=False)}`",
             "",
-            "## Operator Workflow",
+            "生产授权条件:",
+        ]
+    )
+    lines.extend(labeled_checks(production_gate.get("conditions") or {}, PRODUCTION_CONDITION_LABELS))
+    if production_gate.get("blocking_reasons"):
+        lines.extend(["", "生产授权阻断原因:"])
+        lines.extend(f"- `{item}`" for item in production_gate["blocking_reasons"])
+    lines.extend(
+        [
             "",
-            f"- auto_inherit: `{json.dumps(json_ready(operator_workflow.get('auto_inherit')), ensure_ascii=False)}`",
-            f"- suggested_operator_state_path: `{operator_workflow.get('suggested_operator_state_path')}`",
-            f"- pre_open_plan_path: `{operator_workflow.get('pre_open_plan_path')}`",
-            f"- actual_execution: `{json.dumps(json_ready(record.get('actual_execution')), ensure_ascii=False)}`",
+            "## 操作流程",
             "",
-            "## Governance",
+            f"- 自动继承判定: `{json.dumps(json_ready(operator_workflow.get('auto_inherit')), ensure_ascii=False)}`",
+            f"- 建议状态文件: `{operator_workflow.get('suggested_operator_state_path')}`",
+            f"- 次日开盘计划: `{operator_workflow.get('pre_open_plan_path')}`",
+            f"- 实际执行回填: `{json.dumps(json_ready(record.get('actual_execution')), ensure_ascii=False)}`",
             "",
-            "- This shadow run audits execution consistency only.",
-            "- It does not expand the ETF pool, add risk controls, or alter the 20-day momentum window.",
-            "- Browser localStorage is not an audit source; JSON/JSONL/CSV/Markdown generated here are the authoritative records.",
+            "## 治理说明",
+            "",
+            "- 本 shadow run 只审计执行一致性。",
+            "- 本流程不扩 ETF 池、不新增风控机制、不调整 20 日动量窗口。",
+            "- 浏览器 localStorage 不是审计源；本脚本生成的 JSON/JSONL/CSV/Markdown 才是权威记录。",
         ]
     )
     report_path = output_dir / f"shadow_report_{record['market_data_date']}.md"

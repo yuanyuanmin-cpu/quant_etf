@@ -11,6 +11,7 @@ processed/
 cache/
 outputs/
 research_outputs/
+logs/
 
 # Generated research outputs
 exports/
