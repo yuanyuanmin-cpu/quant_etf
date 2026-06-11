@@ -4,7 +4,7 @@
 **当前日期:** 2026-06-10  
 **当前分支:** `codex/p0-d-strategy-baseline-20260609`  
 **写入本文件前最新代码提交:** `6c286c1 Tighten D memo governance notes`  
-**当前状态:** Step 2 归因、成本鲁棒性、时间鲁棒性辅助分析已经完成并写入中文 memo。  
+**当前状态:** Step 2 归因、成本鲁棒性、时间鲁棒性辅助分析已完成；20日朴素参数治理定性、V2拆分与518880过滤历史审计也已完成并写入文档/输出；shadow run 执行审计计划文档已创建。
 
 ## 新窗口启动顺序
 
@@ -269,17 +269,142 @@ D策略当前不能被简化为“MA200赚钱”。更准确的归因是：
 - Bootstrap 不支持“V5 统计显著优于 V1”的强表述。
 - V4/V5 有大量 `min_hold_skip_count`，实盘执行纪律是关键风险。
 - 518880 信号/成交比约 `14:1`，大量熊市黄金信号被执行规则过滤。
+- 20日动量窗口是基于常识的启发式冻结参数，不是后验优化结论；当前不主动做参数扫描或替换，后续扩池预注册也应默认继承该窗口。
+
+## V2拆分与518880过滤审计
+
+新增预注册文档：
+
+```text
+/home/yuan/quant_projects/quant_etf/docs/research_d_v2_split_518880_audit_v1.md
+```
+
+新增脚本：
+
+```text
+/home/yuan/quant_projects/quant_etf/strategy/d_v2_split_518880_audit_v1.py
+```
+
+输出目录：
+
+```text
+/home/jovyan/data/research_outputs/quant_etf/d_v2_split_518880_audit_v1/
+```
+
+关键文件：
+
+```text
+v2_split_decision_memo.md
+bear_518880_filter_audit_memo.md
+v2_split_summary.csv
+v2_split_key_spreads.csv
+v2_split_trigger_eval.csv
+bear_518880_signal_daily.csv
+bear_518880_opportunity_episodes.csv
+bear_518880_trigger_eval.csv
+v2b_alignment_check.json
+v5_alignment_check.json
+bear_518880_reconciliation_check.json
+```
+
+V2b 复现当前 V2：
+
+```text
+pass = true
+max_abs_nav_diff = 4.440892098500626e-16
+trades = 71
+daily_stop_exit_count = 5
+min_hold_skip_count = 45
+```
+
+V5 继续与冻结 D100 RuleC_clean 对齐：
+
+```text
+pass = true
+max_abs_nav_diff = 1.7763568394002505e-15
+trade_exact_signature_match = true
+max_abs_target_ratio_diff = 0.0
+```
+
+V2拆分结果：
+
+| 变体 | CAGR | MDD | Sharpe | Calmar | trades | stop exits | min_hold_skip |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| V1_ma200_switch | 3.76% | -41.59% | 0.31 | 0.09 | 65 | 0 | 0 |
+| V2a_stop_only | 2.98% | -44.64% | 0.27 | 0.07 | 73 | 6 | 0 |
+| V2b_stop_plus_minhold_current | 5.99% | -24.81% | 0.46 | 0.24 | 71 | 5 | 45 |
+
+预注册触发结果：
+
+- `stop_independent_contribution` 未触发；`V2a - V1` MDD 改善为 `-3.05pp`，止损单独层没有独立改善。
+- `stop_weak_contribution` 触发；不要单独立项止损优化。
+- `min_hold_cooling_main_driver` 触发；`V2b - V2a` MDD 改善为 `+19.84pp`，`min_hold_skip_count = 45`。
+- `v2_layer_abnormal` 未触发；`V2b - V1` MDD 改善为 `+16.78pp`。
+
+518880过滤审计结果：
+
+```text
+raw_518880_signal_days = 663
+episodes = 163
+filtered_episodes = 76
+eligible_forward_episodes = 76
+positive_rate_20d = 31.58%
+mean_excess_20d = -2.05pp
+estimated_trade_increase = 39.18%
+reconciliation_pass = true
+```
+
+day-level 过滤原因：
+
+| 原因 | 天数 | 占 raw 518880 signal days |
+|---|---:|---:|
+| already_holding_518880 | 500 | 75.41% |
+| min_hold_skip | 82 | 12.37% |
+| pending_order_t1 | 48 | 7.24% |
+| executed_to_518880 | 33 | 4.98% |
+
+预注册触发结果：
+
+- `reasonable_noise_reduction` 触发；过滤后的 518880 机会并未系统性优于 V5 实际路径。
+- `opportunity_loss_high_cost_pressure` 未触发。
+- `execution_shell_over_suppression` 未触发。
+- `data_or_classification_issue` 未触发。
+
+治理口径：
+
+- 本分析是机制审计，不是策略优化。
+- V2拆分支持“执行纪律壳是 V2 贡献主因”，不支持单独优化止损。
+- 518880 过滤审计支持“当前过滤更像合理降噪”，不支持立项优化 518880 过滤条件。
+- 实现时发现现有引擎的保守 T+1 卖出约束为 `hold_days >= 2`；因此 V2a 止损后最快回归不是 T+2 开盘，而是在 T+1 收盘生成信号、最快 T+3 开盘执行。预注册文档已按现有引擎修正。
+
+## Shadow Run执行审计计划
+
+新增计划文档：
+
+```text
+/home/yuan/quant_projects/quant_etf/docs/research_d_shadow_run_v1.md
+```
+
+当前口径：
+
+- Shadow run 只确认“每日助手/执行日志输出是否与冻结回测引擎规则一致”，不是策略优化。
+- Python 生成的 JSON/JSONL/CSV/Markdown 是权威账本；`tools/etf_daily_assistant.html` 只能作为展示器或人工复核页，不能以浏览器 `localStorage` 作为审计源。
+- 每日必须记录 MA200 状态、20日动量排名、RuleC 状态、止损状态、min_hold 拦截、518880 过滤原因、T+1 pending、最终可执行目标。
+- `min_hold_skip` 和 518880 过滤原因分类必须与 `d_v2_split_518880_audit_v1.py` 保持一致，方便历史审计和实盘 shadow 对表。
+- 当前引擎保守 T+1 卖出约束为 `hold_days >= 2`，shadow 文档已按此口径写入。
 
 ## 下一步建议
 
 不要扩 ETF 池，不要新增风控机制。
 
-建议先做“实盘执行审计 / shadow run”：
+建议先做“实盘执行审计 / shadow run”脚本与首日日报：
 
-1. 每天输出一份决策日志：MA200 状态、动量目标、RuleC 状态、止损状态、T+1 pending、最终可执行目标。
-2. 明确记录每次 `min_hold_skip`：想换什么、为什么被拦、还剩几天。
-3. 记录熊市 518880 信号被过滤的原因：已有持仓、最小持仓、趋势切换、T+1。
-4. 用最近若干交易日做 shadow run，确认每日助手和回测引擎给出的目标完全一致。
+1. 新增 `strategy/d_shadow_run_v1.py`，读取正式 TDX parquet 和实盘状态 JSON。
+2. 每天输出一份权威决策日志：MA200 状态、动量目标、RuleC 状态、止损状态、T+1 pending、最终可执行目标。
+3. 明确记录每次 `min_hold_skip`：想换什么、为什么被拦、还剩几天。
+4. 记录熊市 518880 信号被过滤的原因：已有持仓、最小持仓、趋势切换、T+1。
+5. 生成 `shadow_daily_YYYY-MM-DD.json`、`shadow_ledger.jsonl`、`shadow_ledger.csv`、`shadow_report_YYYY-MM-DD.md`。
+6. 用最近若干交易日做 shadow replay，确认每日助手/执行日志和回测引擎给出的目标完全一致。
 
 这一步只解决“回测规则能不能稳定落地执行”，不改策略。
 
