@@ -96,10 +96,11 @@ python3 strategy/d_shadow_run_v1.py \
 正常会看到类似：
 
 ```text
-shadow_status=PASS
-final_executable_target=159915
-action_required=False
-production_action_allowed=False
+market_data_date=2026-06-11 （行情日期：本次用哪天收盘数据审计）
+shadow_status=PASS （PASS=检查通过；WARN/FAIL=先停下来复核）
+final_executable_target=159915 （最终目标持仓：创业板ETF）
+action_required=False （无交易动作：可按 suggested state 推进）
+production_action_allowed=False （自动生产放行：否，需人工复核/授权）
 ```
 
 ## 怎么看结果
@@ -206,6 +207,90 @@ operator_checklist
 ```
 
 如果第二天实际交易了，收盘后要回填 `actual_execution_YYYY-MM-DD.json`，再让系统根据实际成交和券商持仓推进状态。
+
+#### 交易后状态推进
+
+如果是模拟盘，也按模拟盘的真实成交记录填写。模拟盘手续费偏高也要如实记录；这是执行审计数据，不反向修改策略成本假设。
+
+假设 `pre_open_plan_2026-06-15.json` 要求卖 `159915`、买 `510300`，且 2026-06-15 开盘后已经模拟成交，收盘后先创建：
+
+```text
+/home/jovyan/data/research_outputs/quant_etf/d_shadow_run_v1/actual_execution_2026-06-15.json
+```
+
+模板如下。JSON 里不能写 `//` 注释，所以中文说明写在命令前后；把 `filled_price`、费用和滑点替换为实际模拟成交数据。
+
+```bash
+docker exec quant_jupyter sh -lc '
+# 这个文件记录 2026-06-15 实际/模拟成交结果
+# planned_price 使用 2026-06-12 的目标 ETF 信号收盘价
+# filled_price 填买入 ETF 的券商/模拟盘成交均价
+# slippage_vs_plan_bps = (filled_price / planned_price - 1) * 10000
+cat > /home/jovyan/data/research_outputs/quant_etf/d_shadow_run_v1/actual_execution_2026-06-15.json <<'"'"'JSON'"'"'
+{
+  "execution_date": "2026-06-15",
+  "pending_status": "executed",
+  "resolution": "executed",
+  "sell": "159915",
+  "buy": "510300",
+  "target_weights": {
+    "510300": 1.0
+  },
+  "planned_price_basis": "signal_trigger_close",
+  "planned_price": 4.818,
+  "sell_filled_price": null,
+  "buy_filled_price": 4.818,
+  "filled_price": 4.818,
+  "slippage_vs_plan_bps": 0.0,
+  "commission": 0.0,
+  "other_fees": 0.0,
+  "total_fee": 0.0,
+  "broker_position_after": {
+    "510300": 1.0
+  },
+  "note": "模拟盘成交；费用按模拟盘实际扣费填写。"
+}
+JSON
+'
+```
+
+然后用脚本把“已执行后的持仓状态”推进为正式 `operator_state`：
+
+```bash
+docker exec quant_jupyter sh -lc '
+cd /home/jovyan/work/quant_etf &&
+python3 strategy/d_shadow_run_v1.py --record-execution-state 2026-06-15
+'
+```
+
+确认状态：
+
+```bash
+docker exec quant_jupyter sh -lc '
+python3 - <<PY
+import json
+from pathlib import Path
+p = Path("/home/jovyan/data/research_outputs/quant_etf/d_shadow_run_v1/operator_state.json")
+s = json.loads(p.read_text())
+print("valid_for_shadow_date =", s["valid_for_shadow_date"])
+print("current_holding =", s["current_holding"])
+print("current_weights =", s["current_weights"])
+print("last_trade_date =", s["last_trade_date"])
+print("operator_state_version =", s["operator_state_version"])
+PY
+'
+```
+
+预期：
+
+```text
+valid_for_shadow_date = 2026-06-15
+current_holding = 510300
+current_weights = {"510300": 1.0}
+last_trade_date = 2026-06-15
+```
+
+完成以上步骤后，再更新 2026-06-15 收盘行情，并正常跑当天 shadow。若当天没有执行 pending，不要用 `--record-execution-state`；先记录未执行原因，再停下来复核。
 
 ### 情况 C：WARN 或 FAIL
 

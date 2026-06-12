@@ -55,7 +55,26 @@
 actual_execution_2026-06-15.json
 ```
 
-然后按当天行情再跑 2026-06-15 shadow，让系统根据实际成交和券商持仓继续审计。
+模拟盘也按模拟盘真实成交价和费用填写；模拟盘手续费偏高也要如实记录，这只进入执行审计，不反向修改策略成本假设。
+
+然后先推进已执行后的正式状态：
+
+```bash
+docker exec quant_jupyter sh -lc '
+cd /home/jovyan/work/quant_etf &&
+python3 strategy/d_shadow_run_v1.py --record-execution-state 2026-06-15
+'
+```
+
+确认 `operator_state.json` 已变为：
+
+```text
+valid_for_shadow_date = 2026-06-15
+current_holding = 510300
+last_trade_date = 2026-06-15
+```
+
+最后按当天行情再跑 2026-06-15 shadow，让系统根据实际成交和券商持仓继续审计。
 
 ## 不变边界
 
@@ -66,4 +85,3 @@ actual_execution_2026-06-15.json
 - 20 日动量窗口
 - MA200 / RuleC / -7% 止损 / 10 日 min_hold / T+1 逻辑
 - `operator_state` 的手工编辑流程
-
