@@ -63,6 +63,7 @@ REFERENCE_ROOT = RESEARCH_OUTPUT_DIR / "d100_rulec_clean_baseline_20260609"
 REFERENCE_NAV_PATH = REFERENCE_ROOT / "d100_rulec_clean_reference_nav_20260609.csv"
 REFERENCE_TRADES_PATH = REFERENCE_ROOT / "d100_rulec_clean_reference_trades_20260609.csv"
 DATA_SOURCE_LABEL = "tdx_processed_parquet"
+TRADE_CALENDAR_PATH = PROJECT_ROOT / "config" / "a_share_trade_calendar.csv"
 RULEC_BOUNDARY_LOW = 0.23
 RULEC_BOUNDARY_HIGH = 0.27
 PRODUCTION_REQUIRED_CONSECUTIVE_PASS_DAYS = 3
@@ -74,6 +75,7 @@ PENDING_DEFER_ALERT_THRESHOLD = 2
 SLIPPAGE_ALERT_THRESHOLD_BPS = 5.0
 OPERATOR_STATE_FILE = "operator_state.json"
 OPERATOR_STATE_HISTORY_FILE = "operator_state_history.jsonl"
+MAX_NEXT_TRADING_DATE_LOOKAHEAD_DAYS = 30
 VALID_ASOF_TYPES = {"market_close", "post_execution", "pre_open"}
 VALID_PENDING_STATUSES = {"open", "executed", "not_executed", "deferred", "cancelled"}
 VALID_PENDING_RESOLUTIONS = {None, "override_hold", "defer_to_next_day", "manual_decision"}
@@ -164,17 +166,65 @@ def parse_iso_date(value: Any) -> dt_date | None:
         return None
 
 
-def next_business_date(value: str | pd.Timestamp | dt_date) -> str:
+def normalize_date(value: str | pd.Timestamp | dt_date) -> dt_date:
     if isinstance(value, pd.Timestamp):
-        current = value.date()
-    elif isinstance(value, dt_date):
-        current = value
-    else:
-        current = pd.Timestamp(value).date()
-    candidate = current + timedelta(days=1)
-    while candidate.weekday() >= 5:
-        candidate += timedelta(days=1)
-    return candidate.isoformat()
+        return value.date()
+    if isinstance(value, dt_date):
+        return value
+    return pd.Timestamp(value).date()
+
+
+def load_a_share_trade_calendar(path: Path = TRADE_CALENDAR_PATH) -> list[dt_date]:
+    if not path.exists():
+        raise FileNotFoundError(f"A-share trade calendar not found: {path}")
+    data = pd.read_csv(path)
+    if "trade_date" not in data.columns:
+        raise ValueError(f"A-share trade calendar must contain trade_date column: {path}")
+    dates = sorted({pd.Timestamp(item).date() for item in data["trade_date"].dropna()})
+    if not dates:
+        raise ValueError(f"A-share trade calendar is empty: {path}")
+    return dates
+
+
+def next_trade_date_from_calendar(
+    value: str | pd.Timestamp | dt_date,
+    calendar_dates: list[dt_date],
+    source_label: str,
+    max_lookahead_days: int = MAX_NEXT_TRADING_DATE_LOOKAHEAD_DAYS,
+) -> str | None:
+    current = normalize_date(value)
+    deadline = current + timedelta(days=max_lookahead_days)
+    for candidate in calendar_dates:
+        if current < candidate <= deadline:
+            return candidate.isoformat()
+    if calendar_dates and calendar_dates[-1] <= current:
+        return None
+    if calendar_dates and calendar_dates[-1] > deadline:
+        return None
+    raise ValueError(
+        f"{source_label} calendar does not cover the next {max_lookahead_days} days after {current.isoformat()}"
+    )
+
+
+def next_business_date(
+    value: str | pd.Timestamp | dt_date,
+    price_calendar: pd.DatetimeIndex | None = None,
+    trade_calendar_path: Path = TRADE_CALENDAR_PATH,
+) -> str:
+    if price_calendar is not None and len(price_calendar) > 0:
+        price_dates = sorted({pd.Timestamp(item).date() for item in price_calendar})
+        next_from_prices = next_trade_date_from_calendar(value, price_dates, "ETF parquet", max_lookahead_days=MAX_NEXT_TRADING_DATE_LOOKAHEAD_DAYS)
+        if next_from_prices is not None:
+            return next_from_prices
+    calendar_dates = load_a_share_trade_calendar(trade_calendar_path)
+    next_from_calendar = next_trade_date_from_calendar(value, calendar_dates, "A-share trade")
+    if next_from_calendar is None:
+        current = normalize_date(value).isoformat()
+        raise ValueError(
+            f"A-share trade calendar has no trading date within {MAX_NEXT_TRADING_DATE_LOOKAHEAD_DAYS} days after {current}; "
+            f"update {trade_calendar_path}"
+        )
+    return next_from_calendar
 
 
 def strip_state_hash_fields(value: Any) -> Any:
@@ -656,11 +706,13 @@ def run_shadow_replay(
     return ShadowReplay(nav=nav, trades=trades, daily=daily, summary=summary)
 
 
-def inspect_price_data(price_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
+def inspect_price_data(price_dir: Path) -> tuple[pd.DataFrame, dict[str, Any], pd.DatetimeIndex]:
     rows = []
+    date_sets: list[set[pd.Timestamp]] = []
     for code, name in ALL_ETFS.items():
         path = resolve_price_file(price_dir, code)
         frame = load_price(path, code)
+        date_sets.append(set(pd.to_datetime(frame["date"]).dt.normalize()))
         rows.append(
             {
                 "code": code,
@@ -675,6 +727,7 @@ def inspect_price_data(price_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
         )
     coverage = pd.DataFrame(rows)
     latest_dates = sorted(set(coverage["last_date"].dropna().astype(str)))
+    common_dates = sorted(set.intersection(*date_sets)) if date_sets and all(date_sets) else []
     checks = {
         "required_codes": sorted(ALL_ETFS),
         "all_files_present": bool(not coverage["missing"].any()),
@@ -682,7 +735,7 @@ def inspect_price_data(price_dir: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
         "latest_dates_aligned": bool(len(latest_dates) == 1),
         "latest_common_date": latest_dates[0] if len(latest_dates) == 1 else None,
     }
-    return coverage, checks
+    return coverage, checks, pd.DatetimeIndex(common_dates)
 
 
 def check_price_adjustments(price_dir: Path) -> dict[str, Any]:
@@ -1051,37 +1104,26 @@ def state_checks(
     }
 
 
-def read_ledger_rows(output_dir: Path) -> list[dict[str, Any]]:
-    path = output_dir / "shadow_ledger.jsonl"
-    if not path.exists():
-        return []
-    rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        rows.append(json.loads(line))
-    return rows
+def parse_non_negative_int(value: Any) -> int | None:
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        return None
+    return result if result >= 0 else None
 
 
-def count_consecutive_pass_days(output_dir: Path, market_data_date: str, current_status: str) -> int:
-    rows = read_ledger_rows(output_dir)
-    status_by_date = {
-        str(row.get("market_data_date")): str(row.get("shadow_status"))
-        for row in rows
-        if row.get("market_data_date")
-    }
-    status_by_date[market_data_date] = current_status
-    count = 0
-    for day in sorted(status_by_date, reverse=True):
-        if day > market_data_date:
-            continue
-        if status_by_date[day] != "PASS":
-            break
-        count += 1
-    return count
+def history_row_embedded_pass_streak(row: dict[str, Any]) -> int | None:
+    state = row.get("operator_state") if isinstance(row.get("operator_state"), dict) else None
+    if not state:
+        return None
+    change_log = state.get("change_log") if isinstance(state.get("change_log"), list) else []
+    if not change_log:
+        return None
+    last_change = change_log[-1] if isinstance(change_log[-1], dict) else {}
+    return parse_non_negative_int(last_change.get("pass_streak"))
 
 
-def last_history_pass_streak(output_dir: Path, market_data_date: str) -> int:
+def history_pass_streak_check(output_dir: Path, market_data_date: str) -> dict[str, Any]:
     rows = read_operator_state_history(output_dir)
     eligible = [
         row
@@ -1089,12 +1131,34 @@ def last_history_pass_streak(output_dir: Path, market_data_date: str) -> int:
         if str(row.get("valid_for_shadow_date") or (row.get("operator_state") or {}).get("valid_for_shadow_date") or "") <= market_data_date
     ]
     if not eligible:
-        return 0
+        return {
+            "prior_pass_streak": 0,
+            "pass_streak_history_valid": True,
+            "pass_streak_history_warning": None,
+        }
     last = eligible[-1]
-    try:
-        return int(last.get("pass_streak") or 0)
-    except (TypeError, ValueError):
-        return 0
+    embedded_state = last.get("operator_state") if isinstance(last.get("operator_state"), dict) else None
+    embedded_hash = embedded_state.get("state_hash") if embedded_state else None
+    embedded_hash_valid = bool(embedded_state and embedded_hash == operator_state_hash(embedded_state))
+    embedded_streak = history_row_embedded_pass_streak(last)
+    top_level_streak = parse_non_negative_int(last.get("pass_streak"))
+    valid = bool(
+        embedded_hash_valid
+        and embedded_streak is not None
+        and top_level_streak is not None
+        and embedded_streak == top_level_streak
+    )
+    warning = None
+    if not valid:
+        warning = "pass_streak_history_inconsistent"
+    return {
+        "prior_pass_streak": int(embedded_streak or 0) if valid else 0,
+        "pass_streak_history_valid": valid,
+        "pass_streak_history_warning": warning,
+        "history_top_level_pass_streak": top_level_streak,
+        "history_embedded_pass_streak": embedded_streak,
+        "history_embedded_state_hash_valid": embedded_hash_valid,
+    }
 
 
 def approval_status(state: dict[str, Any], market_data_date: str, reset_reasons: list[str]) -> dict[str, Any]:
@@ -1128,6 +1192,7 @@ def streak_reset_reasons(
     acceptance: dict[str, Any],
     state_warnings: list[str],
     state_check: dict[str, Any],
+    streak_history_check: dict[str, Any],
     daily_row: dict[str, Any],
 ) -> list[str]:
     reasons: list[str] = []
@@ -1145,6 +1210,8 @@ def streak_reset_reasons(
         reasons.append("state_mismatch")
     if not bool(state_check.get("operator_state_hash_chain_valid")):
         reasons.append("state_hash_chain_invalid")
+    if not bool(streak_history_check.get("pass_streak_history_valid")):
+        reasons.append("pass_streak_history_invalid")
     return reasons
 
 
@@ -1154,11 +1221,12 @@ def production_governance(
     acceptance: dict[str, Any],
     state: dict[str, Any],
     state_check: dict[str, Any],
+    streak_history_check: dict[str, Any],
     daily_row: dict[str, Any],
     state_warnings: list[str],
 ) -> dict[str, Any]:
-    reset_reasons = streak_reset_reasons(acceptance, state_warnings, state_check, daily_row)
-    prior_pass_streak = last_history_pass_streak(output_dir, market_data_date)
+    reset_reasons = streak_reset_reasons(acceptance, state_warnings, state_check, streak_history_check, daily_row)
+    prior_pass_streak = int(streak_history_check.get("prior_pass_streak") or 0)
     pass_streak = 0 if reset_reasons else prior_pass_streak + 1
     approval = approval_status(state, market_data_date, reset_reasons)
     base_conditions = {
@@ -1177,6 +1245,7 @@ def production_governance(
         "required_consecutive_pass_days": PRODUCTION_REQUIRED_CONSECUTIVE_PASS_DAYS,
         "pass_streak": int(pass_streak),
         "prior_pass_streak": int(prior_pass_streak),
+        "pass_streak_history": streak_history_check,
         "streak_reset_reasons": reset_reasons,
         "manual_approval": approval,
         "conditions": base_conditions,
@@ -1459,6 +1528,7 @@ def build_acceptance(
     production_alignment: dict[str, Any],
     reference_alignment: dict[str, Any],
     state_check: dict[str, Any],
+    streak_history_check: dict[str, Any],
     state_warnings: list[str],
     daily_row: dict[str, Any],
     market_data_date: str,
@@ -1478,6 +1548,7 @@ def build_acceptance(
         "state_match": bool(state_check.get("state_match")),
         "state_valid_for_shadow_date": bool(state_check.get("valid_for_shadow_date_matches")),
         "operator_state_hash_chain_valid": bool(state_check.get("operator_state_hash_chain_valid")),
+        "pass_streak_history_valid": bool(streak_history_check.get("pass_streak_history_valid")),
     }
     hard_fail_keys = [
         "data_latest_dates_aligned",
@@ -1497,6 +1568,7 @@ def build_acceptance(
             "state_match",
             "state_valid_for_shadow_date",
             "operator_state_hash_chain_valid",
+            "pass_streak_history_valid",
         ]
         if not checks[key]
     ]
@@ -1506,7 +1578,10 @@ def build_acceptance(
         status = "WARN"
     else:
         status = "PASS"
-    return {"shadow_status": status, "checks": checks, "hard_failures": hard_fail, "warnings": warn + state_warnings}
+    extra_warnings = list(state_warnings)
+    if streak_history_check.get("pass_streak_history_warning"):
+        extra_warnings.append(str(streak_history_check["pass_streak_history_warning"]))
+    return {"shadow_status": status, "checks": checks, "hard_failures": hard_fail, "warnings": warn + extra_warnings}
 
 
 def ledger_row(record: dict[str, Any]) -> dict[str, Any]:
@@ -1539,6 +1614,7 @@ def ledger_row(record: dict[str, Any]) -> dict[str, Any]:
         "action_required": rule.get("action_required"),
         "production_action_allowed": record["production_action_allowed"],
         "pass_streak": record["production_governance"].get("pass_streak"),
+        "pass_streak_history_valid": record["pass_streak_history_check"].get("pass_streak_history_valid"),
         "streak_reset_reasons": json_ready(record["production_governance"].get("streak_reset_reasons")),
         "state_match": record["state_check"].get("state_match"),
         "current_weights_matches_replay": record["state_check"].get("current_weights_matches_replay"),
@@ -1613,6 +1689,7 @@ ACCEPTANCE_LABELS = {
     "state_match": "operator_state 与 replay 状态匹配",
     "state_valid_for_shadow_date": "operator_state 日期适用于本次 shadow",
     "operator_state_hash_chain_valid": "operator_state hash/history 链有效",
+    "pass_streak_history_valid": "pass_streak 历史快照一致",
 }
 
 PRODUCTION_CONDITION_LABELS = {
@@ -1800,7 +1877,7 @@ def main() -> None:
             print(f"{key}={value}")
         return
 
-    coverage, data_checks = inspect_price_data(args.price_dir)
+    coverage, data_checks, full_price_calendar = inspect_price_data(args.price_dir)
     if args.market_data_date is None:
         if not data_checks["latest_common_date"]:
             raise ValueError(f"ETF latest dates are not aligned: {data_checks['latest_dates']}")
@@ -1808,10 +1885,10 @@ def main() -> None:
     else:
         market_data_date = pd.Timestamp(args.market_data_date)
     market_data_date_text = market_data_date.date().isoformat()
-    next_shadow_date = next_business_date(market_data_date)
 
     start = pd.Timestamp(START_DATE)
     open_panel, close_panel = load_price_panel(args.price_dir, start, market_data_date)
+    next_shadow_date = next_business_date(market_data_date, full_price_calendar)
     replay = run_shadow_replay(
         open_panel=open_panel,
         close_panel=close_panel,
@@ -1824,6 +1901,7 @@ def main() -> None:
     daily_row = json_ready(replay.daily.iloc[-1].to_dict())
     state, state_warnings = load_shadow_state(args, daily_row, replay, market_data_date_text, next_shadow_date)
     state_check = state_checks(state, daily_row, close_panel.index, market_data_date, next_shadow_date, args.output_dir)
+    streak_history_check = history_pass_streak_check(args.output_dir, market_data_date_text)
     adjustment_check = check_price_adjustments(args.price_dir)
     daily_row["data_source"] = DATA_SOURCE_LABEL
     daily_row["price_adjustment_verified"] = bool(adjustment_check.get("pass"))
@@ -1844,6 +1922,7 @@ def main() -> None:
         production_alignment=production_alignment,
         reference_alignment=reference_alignment,
         state_check=state_check,
+        streak_history_check=streak_history_check,
         state_warnings=state_warnings,
         daily_row=daily_row,
         market_data_date=market_data_date_text,
@@ -1854,6 +1933,7 @@ def main() -> None:
         acceptance,
         state,
         state_check,
+        streak_history_check,
         daily_row,
         state_warnings,
     )
@@ -1893,6 +1973,7 @@ def main() -> None:
         "output_dir": str(args.output_dir),
         "input_state": json_ready(state),
         "state_check": json_ready(state_check),
+        "pass_streak_history_check": json_ready(streak_history_check),
         "data_coverage": json_ready(coverage.to_dict(orient="records")),
         "data_checks": json_ready(data_checks),
         "price_adjustment_check": json_ready(adjustment_check),
