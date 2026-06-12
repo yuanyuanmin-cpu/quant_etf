@@ -53,6 +53,31 @@ D:\Quant\data\research_outputs\quant_etf\d_shadow_run_v1\
 
 如果数据没更新齐，shadow run 可能 WARN 或 FAIL，不要硬解释成策略信号。
 
+### 1.5 交易日历不用每天更新
+
+下一交易日不是按“跳过周末”推断，而是读本地 A 股交易日历：
+
+```text
+config/a_share_trade_calendar.csv
+```
+
+这个文件进 Git，是可审计配置，不是每日行情产物。每日 shadow run 不联网查日历。
+
+每年交易所公布下一年度休市安排后，才需要更新一次：
+
+```bash
+cd /home/yuan/quant_projects/quant_etf
+
+docker exec quant_jupyter sh -lc '
+cd /home/jovyan/work/quant_etf &&
+python3 data_pipeline/update_a_share_trade_calendar.py --min-end-date 2026-12-31
+'
+```
+
+把 `--min-end-date` 改成你要覆盖的年底日期；例如维护 2027 年日历时，用 `2027-12-31`。这件事必须在当年最后一个交易日前完成，否则最后一个交易日收盘后要生成下一年首个交易日时会被 fail-closed 硬报错卡住。更新后人工看一眼春节、国庆、端午这些关键休市日，再提交 Git。
+
+如果日历覆盖不足，脚本会直接报错。不要手工改 `operator_state.json` 绕过去，先更新交易日历。
+
 ### 2. 跑当天 shadow
 
 把日期改成当天交易日。比如跑 2026-06-11：
@@ -213,6 +238,8 @@ production_governance
 - 忘了执行上一日 `--accept-state`
 - `operator_state.json` 日期不匹配
 - hash/history 链不匹配
+- `pass_streak` 历史快照和 hash 保护的内嵌值不一致
+- 本地 A 股交易日历覆盖不足
 - 使用了 bootstrap 状态
 - replay 对齐失败
 

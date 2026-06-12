@@ -47,7 +47,17 @@ operator_state.valid_for_shadow_date == market_data_date
 输出 plan/suggestion：用于准备明天
 ```
 
-这两个方向不要混用。
+当前实现里，正式输入 state 的 `valid_for_shadow_date` 和 `valid_for_pre_open_date` 保持相同，均等于本次 `market_data_date`。新生成的 plan/suggestion 也保持两者相同，均等于下一交易日。`valid_for_pre_open_date` 是审计元数据，不作为独立生产门禁。
+
+下一交易日由本地 A 股交易日历决定，不按简单周末规则推断。历史回放如果 parquet 里已经有后续交易日，会优先使用 parquet 的共同交易日期；最新收盘日没有未来 parquet 数据时，会使用 `config/a_share_trade_calendar.csv`。
+
+如果本地日历覆盖不足，脚本会明确报错，不能静默退回“只跳周末”。每年交易所公布下一年度休市安排后，应运行：
+
+```bash
+python3 data_pipeline/update_a_share_trade_calendar.py --min-end-date YYYY-12-31
+```
+
+更新并人工复核 `config/a_share_trade_calendar.csv` 后再提交 Git。
 
 ## Hash 与历史链
 
@@ -84,6 +94,10 @@ history_event
 ## pass_streak
 
 `pass_streak` 是从 `operator_state_history.jsonl` 和当日 shadow run 派生出来的值，不作为正式字段存进 `operator_state.json`。
+
+历史 streak 的权威来源是 history 里内嵌的 `operator_state.change_log[-1].pass_streak`，因为它受 operator state hash 保护。history 顶层 `pass_streak` 只作为冗余快照，必须与内嵌值一致。
+
+如果顶层和内嵌 streak 不一致，或内嵌 operator state hash 校验失败，当日 shadow run 会标记 `WARN`，`pass_streak = 0`，并禁止生产动作。
 
 任一 reset event 都会让 `pass_streak = 0`：
 
