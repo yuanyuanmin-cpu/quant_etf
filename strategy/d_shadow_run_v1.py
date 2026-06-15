@@ -78,7 +78,7 @@ OPERATOR_STATE_HISTORY_FILE = "operator_state_history.jsonl"
 MAX_NEXT_TRADING_DATE_LOOKAHEAD_DAYS = 30
 VALID_ASOF_TYPES = {"market_close", "post_execution", "pre_open"}
 VALID_PENDING_STATUSES = {"open", "executed", "not_executed", "deferred", "cancelled"}
-VALID_PENDING_RESOLUTIONS = {None, "override_hold", "defer_to_next_day", "manual_decision"}
+VALID_PENDING_RESOLUTIONS = {None, "executed", "override_hold", "defer_to_next_day", "manual_decision"}
 
 FILTER_REASONS_518880 = {
     "already_holding_518880",
