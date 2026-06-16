@@ -78,7 +78,7 @@ OPERATOR_STATE_HISTORY_FILE = "operator_state_history.jsonl"
 MAX_NEXT_TRADING_DATE_LOOKAHEAD_DAYS = 30
 VALID_ASOF_TYPES = {"market_close", "post_execution", "pre_open"}
 VALID_PENDING_STATUSES = {"open", "executed", "not_executed", "deferred", "cancelled"}
-VALID_PENDING_RESOLUTIONS = {None, "override_hold", "defer_to_next_day", "manual_decision"}
+VALID_PENDING_RESOLUTIONS = {None, "executed", "override_hold", "defer_to_next_day", "manual_decision"}
 
 FILTER_REASONS_518880 = {
     "already_holding_518880",
@@ -109,6 +109,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bootstrap-from-reference", action="store_true")
     parser.add_argument("--accept-state", default=None, help="Promote suggested_operator_state_YYYY-MM-DD.json to operator_state.json.")
     parser.add_argument("--init-state", default=None, help="Promote a genesis suggested state as the first operator_state.json.")
+    parser.add_argument(
+        "--record-execution-state",
+        default=None,
+        help="Record an executed pre-open plan as operator_state.json for YYYY-MM-DD.",
+    )
     parser.add_argument("--run-date", default=dt_date.today().isoformat())
     parser.add_argument("--market-data-date", default=None)
     parser.add_argument("--replay-days", type=int, default=20)
@@ -1522,6 +1527,138 @@ def promote_suggested_state(output_dir: Path, valid_for_shadow_date: str, init: 
     return {"operator_state": str(state_path), "history": str(history_path), "state_hash": state.get("state_hash")}
 
 
+def record_execution_state(output_dir: Path, execution_date: str) -> dict[str, Any]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plan_path = output_dir / f"pre_open_plan_{execution_date}.json"
+    actual_path = output_dir / f"actual_execution_{execution_date}.json"
+    state_path = output_dir / OPERATOR_STATE_FILE
+    history_path = output_dir / OPERATOR_STATE_HISTORY_FILE
+    if not plan_path.exists():
+        raise FileNotFoundError(f"pre-open plan not found: {plan_path}")
+    if not actual_path.exists():
+        raise FileNotFoundError(f"actual execution not found: {actual_path}")
+    if not state_path.exists():
+        raise FileNotFoundError(f"operator state not found: {state_path}")
+    if not history_path.exists():
+        raise FileNotFoundError(f"operator state history not found: {history_path}")
+
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    actual = json.loads(actual_path.read_text(encoding="utf-8"))
+    current = json.loads(state_path.read_text(encoding="utf-8"))
+    history = read_operator_state_history(output_dir)
+    if not history:
+        raise ValueError("operator_state_history.jsonl is empty")
+
+    current_hash = operator_state_hash(current)
+    if current.get("state_hash") != current_hash:
+        raise ValueError("current operator_state hash validation failed")
+    if history[-1].get("state_hash") != current.get("state_hash"):
+        raise ValueError("operator_state_history.jsonl does not match current operator_state.json")
+
+    pending_plan = normalize_pending_order(plan.get("pending_order"))
+    if pending_plan is None:
+        raise ValueError(f"pre-open plan has no pending order: {plan_path}")
+    if not bool(plan.get("action_required")):
+        raise ValueError("pre-open plan does not require action")
+
+    pending_status = str(actual.get("pending_status") or "").strip().lower()
+    resolution = str(actual.get("resolution") or "").strip().lower()
+    if pending_status != "executed" or resolution != "executed":
+        raise ValueError("actual_execution must mark pending_status=executed and resolution=executed")
+
+    plan_target = str(pending_plan.get("target_code") or "")
+    actual_buy = str(actual.get("buy") or actual.get("target_code") or "")
+    if actual_buy and actual_buy != plan_target:
+        raise ValueError(f"actual execution buy target {actual_buy} does not match plan target {plan_target}")
+
+    target_weights = actual.get("broker_position_after") or actual.get("target_weights") or plan.get("target_weights") or {}
+    if not isinstance(target_weights, dict) or not target_weights:
+        target_weights = {plan_target: 1.0}
+    current_weights = {str(key): float(value) for key, value in target_weights.items() if float(value) != 0.0}
+    if not current_weights:
+        current_weights = {plan_target: 1.0}
+
+    current_holding = str(actual.get("current_holding") or plan_target)
+    if current_holding not in current_weights:
+        current_weights[current_holding] = max(current_weights.values()) if current_weights else 1.0
+        total = float(sum(current_weights.values()))
+        if total > 0:
+            current_weights = {key: float(value) / total for key, value in current_weights.items()}
+
+    pending_before = normalize_pending_order(plan.get("pending_order"))
+    if pending_before is None:
+        raise ValueError("plan.pending_order is missing")
+    pending_before["status"] = "executed"
+    pending_before["resolution"] = "executed"
+    pending_before["not_executed_reason"] = None
+
+    version, previous_hash = next_operator_state_version(current, {"operator_state_hash_chain_valid": True})
+    if previous_hash != current.get("state_hash"):
+        raise ValueError("operator state previous hash could not be derived from current state")
+
+    changed_at = now_china_iso()
+    change_log = list(current.get("change_log") or [])[-(CHANGE_LOG_MAX_ENTRIES - 1) :]
+    change_log.append(
+        {
+            "changed_at": changed_at,
+            "changed_by": "script_record_execution_state",
+            "reason": "actual_execution_executed",
+            "pending_status": pending_status,
+            "resolution": resolution,
+            "pass_streak": 0,
+            "production_action_allowed": False,
+            "source_plan": str(plan_path),
+            "source_actual_execution": str(actual_path),
+            "state_hash": None,
+            "previous_state_hash": previous_hash,
+        }
+    )
+    state = {
+        "asof_date": execution_date,
+        "asof_type": "post_execution",
+        "valid_for_shadow_date": execution_date,
+        "valid_for_pre_open_date": execution_date,
+        "current_holding": current_holding,
+        "current_weights": current_weights,
+        "last_trade_date": execution_date,
+        "pending_order_before": pending_before,
+        "manual_override": False,
+        "manual_approval": None,
+        "operator_state_version": version,
+        "previous_state_hash": previous_hash,
+        "state_hash": None,
+        "change_log": change_log[-CHANGE_LOG_MAX_ENTRIES:],
+        "manual_state_source": f"actual_execution:{actual_path.name}",
+        "operator_note": "由实际成交回填推进的正式状态；仅用于审计和后续 shadow，不是手工改账本。",
+    }
+    state = refresh_operator_state_hash(state)
+    state_path.write_text(json.dumps(json_ready(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    history_event = {
+        "history_event": "record_execution_state",
+        "accepted_at": changed_at,
+        "source_plan": str(plan_path),
+        "source_actual_execution": str(actual_path),
+        "valid_for_shadow_date": state.get("valid_for_shadow_date"),
+        "valid_for_pre_open_date": state.get("valid_for_pre_open_date"),
+        "operator_state_version": state.get("operator_state_version"),
+        "state_hash": state.get("state_hash"),
+        "previous_state_hash": state.get("previous_state_hash"),
+        "shadow_status": "POST_EXECUTION_RECORDED",
+        "pass_streak": 0,
+        "production_action_allowed": False,
+        "operator_state": state,
+    }
+    write_operator_state_history(output_dir, history_event)
+    return {
+        "operator_state": str(state_path),
+        "history": str(history_path),
+        "state_hash": state.get("state_hash"),
+        "operator_state_version": state.get("operator_state_version"),
+        "execution_date": execution_date,
+        "current_holding": current_holding,
+    }
+
+
 def build_acceptance(
     data_checks: dict[str, Any],
     adjustment_check: dict[str, Any],
@@ -1862,8 +1999,9 @@ def write_outputs(output_dir: Path, record: dict[str, Any], replay: ShadowReplay
 def main() -> None:
     args = parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    if args.accept_state and args.init_state:
-        raise ValueError("--accept-state and --init-state are mutually exclusive")
+    state_actions = [bool(args.accept_state), bool(args.init_state), bool(args.record_execution_state)]
+    if sum(state_actions) > 1:
+        raise ValueError("--accept-state, --init-state, and --record-execution-state are mutually exclusive")
     if args.accept_state:
         result = promote_suggested_state(args.output_dir, str(args.accept_state), init=False)
         print("=== D shadow state accepted ===")
@@ -1873,6 +2011,12 @@ def main() -> None:
     if args.init_state:
         result = promote_suggested_state(args.output_dir, str(args.init_state), init=True)
         print("=== D shadow state initialized ===")
+        for key, value in result.items():
+            print(f"{key}={value}")
+        return
+    if args.record_execution_state:
+        result = record_execution_state(args.output_dir, str(args.record_execution_state))
+        print("=== D shadow execution state recorded ===")
         for key, value in result.items():
             print(f"{key}={value}")
         return
@@ -1990,11 +2134,15 @@ def main() -> None:
     }
     outputs = write_outputs(args.output_dir, record, replay, args.replay_days)
     print("=== D shadow run ===")
-    print(f"market_data_date={record['market_data_date']}")
-    print(f"shadow_status={acceptance['shadow_status']}")
-    print(f"final_executable_target={daily_row.get('final_executable_target')}")
-    print(f"action_required={daily_row.get('action_required')}")
-    print(f"production_action_allowed={production_action_allowed}")
+    target_code = daily_row.get("final_executable_target")
+    target_label = target_name(target_code) if target_code else None
+    action_comment = "需要动作：查看下一交易日 pre_open_plan" if daily_row.get("action_required") else "无交易动作：可按 suggested state 推进"
+    prod_comment = "自动生产放行：是" if production_action_allowed else "自动生产放行：否，需人工复核/授权"
+    print(f"market_data_date={record['market_data_date']} （行情日期：本次用哪天收盘数据审计）")
+    print(f"shadow_status={acceptance['shadow_status']} （PASS=检查通过；WARN/FAIL=先停下来复核）")
+    print(f"final_executable_target={target_code} （最终目标持仓：{target_label or '无'}）")
+    print(f"action_required={daily_row.get('action_required')} （{action_comment}）")
+    print(f"production_action_allowed={production_action_allowed} （{prod_comment}）")
     print("outputs:")
     for key, value in outputs.items():
         print(f"  {key}: {value}")

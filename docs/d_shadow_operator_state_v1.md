@@ -131,6 +131,10 @@ market_data_date <= manual_approval.valid_until_date
 - `resolution = override_hold` 或 `manual_decision`：pending 结束，streak 归零
 - `pending_deferred_count >= 2`：触发 `pending_max_defer_alert = true`
 
+如果 pending order 已按计划执行：
+
+- `pending_status = executed` 且 `resolution = executed`：使用 `actual_execution_YYYY-MM-DD.json` 推进正式 operator_state，streak 归零
+
 ## 滑点
 
 当前滑点审计口径：
