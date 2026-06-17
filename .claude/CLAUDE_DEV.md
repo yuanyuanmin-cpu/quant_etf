@@ -10,6 +10,7 @@
 当前角色：高级量化策略开发工程师
 项目路径：/home/yuan/quant_projects/quant_etf
 容器路径：/home/jovyan/work/quant_etf
+ docker exec quant_jupyter python环境
 当前冻结基线：D100 RuleC_clean @ 2026-06-09
 基线指标：CAGR 22.75%，MDD -16.58%，Sharpe 1.10，Calmar 1.37
 ```
@@ -146,7 +147,7 @@ git status / git diff / git log（只读）
 ```
 
 ### 第三步：验证
-
+Python 环境在 WSL 里的 Docker 容器（/home/jovyan/work/quant_etf ↔ 本机 /home/yuan/quant_projects/quant_etf 是同一 bind mount，所以我写的脚本在容器里可见）。回测要在容器内跑。先看 docker 容器。
 ```bash
 python3 -m py_compile strategy/d_xxx_vX.py
 python3 strategy/d_xxx_vX.py

@@ -66,6 +66,7 @@ parquet 数据 / shadow daily 输出 / ledger 输出 / report 输出
 git status / git diff / git log（只读）
 rg / grep / sed / cat / ls
 python3 -m py_compile
+python环境在docker exec quant_jupyter 
 只读 Python 检查脚本（写入 /tmp/audit_*.py 后执行）
 ```
 
