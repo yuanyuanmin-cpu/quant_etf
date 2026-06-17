@@ -236,3 +236,29 @@ MDD 从 -16.58% 恶化到 -26.31%。机制净亏损，无生产化价值。
   实现与预注册一致；③ G2/G3 失败口径与 no-go 短路求值。
 - 若未来重启该方向（如 N=2 单测、upcross 再入场、regime anchor 替代），须**单独立项、重新预注册**；
   本轮授权仅覆盖 N=3 主配置，跑后"N=2 更好/buffer 更好"均不构成 go 依据。
+
+---
+
+## 【审计定论 — 2026-06-17】
+
+**审计结论：confirm no-go / reject go / 不改判。**
+
+独立审计复跑 `strategy/d_ma200_break_audit_v1b.py --output-dir /tmp/audit_v1b_rerun`，正式输出与重跑输出
+`v1b_gates.json`、`v1b_config_metrics.csv`、`v1b_episode_table.csv`、`v1b_stress_windows.csv`
+SHA256 完全一致。完整性断言复现 PASS：`run_confirmed_replay(confirm_n=0, buffer=0)` vs 生产
+`run_shadow_replay` 的 `date_mismatch=0`、`max_abs_nav_diff=0.0`、`hold_mismatch=0`、
+`trade_signature_match=true`、trades `194/194`；baseline Calmar `1.372` 落在 D100 RuleC_clean
+合理范围。
+
+7 条执行语义整体按预注册实现。重点复核 §6：确认窗口内触发 `daily_stop` 的日期为 `2015-08-18`、
+`2020-02-03`，均生成 `pending_reason=daily_stop`、`pending_target=518880`，确认计数清零，未生成未完成确认的
+`trend_change`；该读法与生产 `daily_stop` 优先覆盖 pending、但不突变 `market_mode` 标签的行为一致。§7
+episode 边界按 Z=10 连续站回 MA200 折叠，未见重复开 episode 或无声 cap。
+
+发现 1 个非阻塞口径偏差：脚本用“episode 含任一 `true_down` 分类”标记 `is_slow_down`，而预注册文字是
+“`true_down action_impact` 所属 episode”。审计按严格 `true_down ∧ action_impact` 口径重算后，slow-down
+episode 集合从 `[2,5,7,11,13,14,15]` 变为 `[5,7,11,13,14,15]`，G4 最坏 MDD 恶化仍为 `+1.8423pp`，
+不影响 G4 PASS；最终 no-go 仍由 G2 `ΔCalmar=-0.5956`、G3 `ΔCAGR=-2.31pp` 大幅失败驱动。
+
+未发现 P0/P1 阻塞问题。v1b no-go 判定实质可信；本轮不生产化，不改冻结规则。审计报告已写入
+`/home/jovyan/data/research_outputs/quant_etf/d_ma200_break_audit_v1b/audit_report.md`。
