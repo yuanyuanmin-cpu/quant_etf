@@ -78,6 +78,7 @@ from strategy.etf_momentum_rotation import (
 from strategy.etf_momentum_rotation_compare import DAILY_STOP, MIN_HOLD_DAYS, choose_bear_target
 from strategy.etf_momentum_rule_c import (
     PendingAllocation,
+    allocation_name,
     allocation_value,
     buy_allocation,
     can_sell_all,
@@ -249,7 +250,7 @@ def run_confirmed_replay(
                 "date": current_date.date().isoformat(),
                 "nav": float(portfolio_value / initial_capital),
                 "benchmark_nav": float(close.loc[current_date, BENCHMARK_CODE] / benchmark_base),
-                "hold_etf": "CASH" if open_trade is None else open_trade.primary_code,
+                "hold_etf": "CASH" if open_trade is None else allocation_name(open_trade),
             }
         )
 
