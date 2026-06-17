@@ -18,3 +18,9 @@ exports/
 
 # Cross-session handoff notes: local-only working memory, not version-controlled.
 docs/handoffs/
+
+# Windows download metadata (Alternate Data Stream sidecar files)
+*Zone.Identifier
+
+# Claude Code session logs (local, can be large)
+claude_session_*.log
