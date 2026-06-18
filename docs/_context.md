@@ -9,6 +9,7 @@
 - docs/handoffs/handoff_20260612_shadow_pending_20260615.md
 
 ## 当前研究状态
+- **新研究预注册已创建（待实现 / 待运行）**：`docs/research_d_execution_shell_conflict_audit_v1.md`。性质为执行壳解释审计，审计 `min_hold` / T+1 / `daily_stop` / 趋势切换优先级的路径冲突；只允许路径计数、episode 分布、局部归因，禁止输出任何参数候选或生产规则修改建议。
 - **v1b 方向已闭环关闭并归档**——MA200 牛转熊"确认/延迟翻转"审计 confirm no-go，证据链完整，基线未动。**无强制下一步，研究队列处于"等用户指方向"**。
 - docs/research_d_ma200_break_audit_v1b.md  ← v1b 预注册+结果+审计定论（全闭环）。G2 ΔCalmar -0.60 / G3 ΔCAGR -2.31pp fail；Calmar 1.37→0.78，MDD -16.58%→-26.31%。损害集中 2015 股灾（-7% daily_stop 挡不住 5-6% 连阴跌的漏网区），机制教训见 nogo_closed handoff §机制教训。
 - /home/jovyan/data/research_outputs/quant_etf/d_ma200_break_audit_v1b/audit_report.md  ← v1b 独立审计报告（不进 git）；唯一非阻塞 finding 为 G4 slow-down episode 粗口径标记，严格 `true_down ∧ action_impact` 复算 +1.84pp PASS、不改 no-go；脚本复用前须修。
