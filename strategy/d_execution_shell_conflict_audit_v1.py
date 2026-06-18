@@ -636,6 +636,25 @@ def max_1d_return(close_panel: pd.DataFrame, code: str, dates: list[pd.Timestamp
     return min(values)
 
 
+def trough_pos_in_interval(
+    daily: pd.DataFrame,
+    close_panel: pd.DataFrame,
+    code: str,
+    start_pos: int,
+    end_pos: int,
+) -> tuple[int, float]:
+    if end_pos < start_pos:
+        raise ValueError(f"blind-zone interval is invalid: start_pos={start_pos}, end_pos={end_pos}")
+    trough_pos = start_pos
+    trough_price = float(close_panel.loc[pd.Timestamp(daily.iloc[start_pos]["date_ts"]), code])
+    for pos in range(start_pos + 1, end_pos + 1):
+        price = float(close_panel.loc[pd.Timestamp(daily.iloc[pos]["date_ts"]), code])
+        if price < trough_price:
+            trough_pos = pos
+            trough_price = price
+    return trough_pos, trough_price
+
+
 def episode_exit_flags(daily: pd.DataFrame, end_pos: int) -> tuple[bool, bool, str]:
     if end_pos >= len(daily) - 1:
         return False, False, "end_of_replay"
@@ -674,17 +693,29 @@ def record_blind_episode(
     end_pos: int,
     end_reason: str,
 ) -> dict[str, Any]:
+    trough_pos, trough_price = trough_pos_in_interval(daily, close_panel, code, peak_pos, end_pos)
     segment_dates = [pd.Timestamp(item) for item in daily.iloc[peak_pos : end_pos + 1]["date_ts"].tolist()]
     peak_date = pd.Timestamp(daily.iloc[peak_pos]["date_ts"])
     trough_date = pd.Timestamp(daily.iloc[trough_pos]["date_ts"])
     end_date = pd.Timestamp(daily.iloc[end_pos]["date_ts"])
     peak_price = float(close_panel.loc[peak_date, code])
-    trough_price = float(close_panel.loc[trough_date, code])
     drawdown = trough_price / peak_price - 1.0
     max_1d = max_1d_return(close_panel, code, segment_dates)
     actual_ret = nav_return(nav, peak_date, end_date)
     trend, stop, inferred_exit = episode_exit_flags(daily, end_pos)
     tags = window_tags_for_interval(peak_date, end_date)
+    if not (peak_date <= trough_date <= end_date):
+        raise AssertionError(
+            f"blind-zone trough outside episode interval: {peak_date.date()} <= {trough_date.date()} <= {end_date.date()}"
+        )
+    if max_1d is not None and max_1d <= DAILY_STOP:
+        raise AssertionError(
+            f"blind-zone max 1d return triggers daily_stop: {max_1d:.6f} <= {DAILY_STOP:.6f}"
+        )
+    if has_daily_stop_between(daily, peak_pos, end_pos):
+        raise AssertionError(
+            f"blind-zone interval includes daily_stop_signal: {peak_date.date()}~{end_date.date()}"
+        )
     return {
         "blind_zone_episode_id": f"BZ-{episode_number:04d}",
         "path_category": "blind_zone_drawdown",
@@ -759,7 +790,7 @@ def detect_blind_zone_episodes(
 
             if active:
                 if bool(daily.iloc[scan].get("daily_stop_signal")):
-                    end_pos = max((breach_pos or scan) - 1, peak_pos)
+                    end_pos = max(scan - 1, peak_pos)
                     if end_pos >= peak_pos:
                         rows.append(
                             record_blind_episode(
@@ -1090,6 +1121,30 @@ def count_forbidden_recommendations(text: str) -> int:
     return count
 
 
+def validate_blind_zone_outputs(blind: pd.DataFrame, episodes: pd.DataFrame) -> None:
+    if not blind.empty:
+        for _, row in blind.iterrows():
+            start = pd.Timestamp(row["start_date"])
+            trough = pd.Timestamp(row["trough_date"])
+            end = pd.Timestamp(row["end_date"])
+            if not (start <= trough <= end):
+                raise AssertionError(
+                    f"blind-zone date order invalid: {row['blind_zone_episode_id']} "
+                    f"{start.date()} <= {trough.date()} <= {end.date()}"
+                )
+            max_1d_pp = finite_float(row.get("blind_zone_max_1d_return_pp"))
+            if max_1d_pp is not None and max_1d_pp <= DAILY_STOP * 100:
+                raise AssertionError(
+                    f"blind-zone max 1d return triggers daily_stop: "
+                    f"{row['blind_zone_episode_id']} {max_1d_pp:.6f} <= {DAILY_STOP * 100:.6f}"
+                )
+
+    if not episodes.empty:
+        blind_ep = episodes[episodes["path_category"] == "blind_zone_drawdown"]
+        if not blind_ep.empty and pd.to_numeric(blind_ep["local_impact_pp"], errors="coerce").notna().any():
+            raise AssertionError("blind_zone_drawdown local_impact_pp must stay empty")
+
+
 def compute_gates(events: pd.DataFrame, episodes: pd.DataFrame, memo_text: str) -> dict[str, Any]:
     material_events = int(len(events))
     unclassified = int((events["path_category"] == "unclassified").sum()) if not events.empty else 0
@@ -1325,6 +1380,7 @@ def main() -> None:
 
     path_summary = summarize_paths(events, episodes)
     stress_summary = summarize_stress_windows(events, episodes)
+    validate_blind_zone_outputs(blind, episodes)
     memo_text = build_decision_memo(events, episodes, path_summary, blind)
     gates = compute_gates(events, episodes, memo_text)
 

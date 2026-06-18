@@ -232,6 +232,8 @@ go 后允许的下一步只有：
 - 已生成预注册要求的 7 个文件：`execution_shell_events.csv`、`execution_shell_episodes.csv`、`path_summary.csv`、`stress_window_summary.csv`、`blind_zone_episodes.csv`、`gate_results.json`、`decision_memo.md`。
 - 样本结果：`material_conflict_events=704`，`classified_events=704`，`material_episode_count=406`，`blind_zone_drawdown` episodes = 15。
 - `blind_zone_drawdown` 已按单独影响口径输出；`execution_shell_episodes.csv` 中该类 `local_impact_pp` 非空数为 0。
+- P2 修复后已重跑脚本：`blind_zone_drawdown` 的 `trough_pos` 由最终 episode 区间 `[start_pos, end_pos]` 内重新计算，并新增校验 `start_date <= trough_date <= end_date`、`blind_zone_drawdown.local_impact_pp` 为空、`blind_zone_max_1d_return_pp` 未触发 `daily_stop_signal` 口径。
+- P2 修复后复核结果：`blind_zone_episodes.csv` 日期顺序异常行数 = 0；`BZ-0001` 修正为 `start_date=2015-06-12`、`trough_date=2015-06-25`、`end_date=2015-06-25`；`blind_zone_drawdown.local_impact_pp` 非空数 = 0；`blind_zone_max_1d_return_pp` 最小值 = `-6.7237pp`，未达到 `-7%` 单日止损口径。
 
 ### Gate 结果汇总
 
@@ -253,6 +255,7 @@ go 后允许的下一步只有：
 - episode 样本量充足：406 个 material episode，覆盖 `min_hold`、T+1 pending、`daily_stop` 后冷却、趋势切换与累计下跌漏网区等路径。
 - `trend_down_breaks_min_hold` 与 `trend_up_blocked_by_min_hold` 呈现明显不对称：前者 26 episodes，后者 0 episodes。该结果只说明当前执行壳路径的历史分布，不直接推导生产规则变化。
 - `blind_zone_drawdown` 共 15 episodes，其中 2015、2018、2021、2024、2026 等压力窗口均有命中；该类只使用 `blind_zone_actual_nav_return_pp`、`blind_zone_primary_drawdown_pp`、`blind_zone_max_1d_return_pp` 解释，不与其他路径的 `local_impact_pp` 横向比较。
+- 审计 P2 的 `BZ-0001 trough_date > end_date` 问题已修正；修正后 `blind_zone_drawdown` episode 数和 G1-G5 gate 结论不变。
 - `path_summary.csv` 中主要路径 episode 数：`t1_pending_overwrite_or_delay=192`、`momentum_min_hold_block=130`、`other_classified=33`、`trend_down_breaks_min_hold=26`、`blind_zone_drawdown=15`、`daily_stop_then_cooling_block=10`。
 
 ### 后续建议
@@ -288,5 +291,5 @@ go 后允许的下一步只有：
 ### 审计后处理
 
 - 本轮可标记为 `confirm go for follow-up preregistration`。
-- P2 不阻塞本轮 gate 结论，但若未来要引用 `blind_zone_drawdown` 专表或 memo 中对应行，必须先修正并重跑。
+- P2 已由开发工程师修复并重跑：`blind_zone_drawdown` 的 trough 由最终 episode 区间内重算，`BZ-0001` 日期顺序已恢复为 `2015-06-12 <= 2015-06-25 <= 2015-06-25`；修复后 gate 仍为 `go for follow-up preregistration`，待审计员复核该修复。
 - 本轮结果仍不授权任何生产规则变更；后续若要研究具体路径，必须重新预注册。
