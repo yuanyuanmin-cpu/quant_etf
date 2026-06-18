@@ -1,4 +1,4 @@
-# Execution Shell Conflict Audit V1
+﻿# Execution Shell Conflict Audit V1
 
 **研究名:** `d_execution_shell_conflict_audit_v1`
 **生成日期:** 2026-06-18
@@ -276,7 +276,7 @@ go 后允许的下一步只有：
 |----------|------|
 | P0 | 无 |
 | P1 | 无 |
-| P2 | `blind_zone_drawdown` 有 1 条 episode 日期口径错误。`strategy/d_execution_shell_conflict_audit_v1.py` 在遇到 `daily_stop_signal` 时先更新 `trough_pos`，随后把 `end_pos` 回拨到 `breach_pos - 1`，导致 `blind_zone_episodes.csv` 中 `BZ-0001` 出现 `trough_date=2015-06-26` 晚于 `end_date=2015-06-17`。这违反预注册的“退出前最低点”口径，也污染 memo 对该条 blind-zone 的解释。该问题不阻塞整体 go，因为非 blind-zone 路径已独立满足 G4；但 `blind_zone_drawdown` 子表和相关 memo 行在引用前应修正并重跑。 |
+| P2 | 原 `blind_zone_drawdown` 有 1 条 episode 日期口径错误。`strategy/d_execution_shell_conflict_audit_v1.py` 在遇到 `daily_stop_signal` 时先更新 `trough_pos`，随后把 `end_pos` 回拨到 `breach_pos - 1`，导致 `blind_zone_episodes.csv` 中 `BZ-0001` 出现 `trough_date=2015-06-26` 晚于 `end_date=2015-06-17`。该问题已由 `8db9621` 修复并经审计复核通过；修复后 `blind_zone_episodes.csv` 日期顺序异常行数为 0，非 blind-zone 路径和 G1-G5 gate 结果未变。 |
 | P3 | 输出目录说明有环境映射差异。预注册 / 回填写的是 `/home/jovyan/data/...`，当前可见产物实际在 `D:/Quant/data/research_outputs/quant_etf/d_execution_shell_conflict_audit_v1/`。7 个要求文件均存在；这是可复核性说明问题，不影响结果本身。 |
 | P3 | `blind_zone_drawdown` 以 synthetic event 追加，部分日期与普通 event 同日并存。每行 event / episode 都只有一个主分类，`secondary_flags` 未改变主分类；但同一日期存在普通路径与 blind-zone synthetic event 并列，后续文档最好明确 blind-zone event 是 episode 标记，不是同一日优先级分类的第二主分类。 |
 
@@ -291,5 +291,9 @@ go 后允许的下一步只有：
 ### 审计后处理
 
 - 本轮可标记为 `confirm go for follow-up preregistration`。
-- P2 已由开发工程师修复并重跑：`blind_zone_drawdown` 的 trough 由最终 episode 区间内重算，`BZ-0001` 日期顺序已恢复为 `2015-06-12 <= 2015-06-25 <= 2015-06-25`；修复后 gate 仍为 `go for follow-up preregistration`，待审计员复核该修复。
+- P2 已由开发工程师修复并经审计复核通过：`8db9621` 在 `strategy/d_execution_shell_conflict_audit_v1.py` 中增加区间内重算 trough 与输出前校验；`blind_zone_episodes.csv` 日期顺序异常行数为 0，`BZ-0001` 已修正为 `2015-06-12 <= 2015-06-25 <= 2015-06-25`；非 blind-zone 路径和 G1-G5 gate 结果未变。
 - 本轮结果仍不授权任何生产规则变更；后续若要研究具体路径，必须重新预注册。
+
+### P2 修复复核
+
+审计复核确认 P2 已修复：`blind_zone_episodes.csv` 当前日期顺序异常行数为 0；`BZ-0001` 已修正为 `2015-06-12 <= 2015-06-25 <= 2015-06-25`；`blind_zone_drawdown.local_impact_pp` 非空数仍为 0。非 `blind_zone_drawdown` 路径未被意外改变，Gate 结果未变：G1 100%（704/704）、G2 0、G3 406、G4 PASS、G5 0，overall 仍为 `go for follow-up preregistration`。预注册区 hash 仍与 `b433427` 一致；修复只影响执行后记录和审计脚本，不授权任何生产规则变更。
