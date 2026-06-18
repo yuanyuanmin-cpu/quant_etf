@@ -222,26 +222,39 @@ go 后允许的下一步只有：
 
 ### 验证结果
 
-> 待填写
+- instrumentation：`strategy/d_shadow_run_v1.py` 已补齐审计字段 `raw_signal_target`、`raw_signal_weights`、`raw_signal_reason`；字段由同一 `run_shadow_replay` 每日决策点已有 `normal_target` / `normal_ratio` / `normal_target_mode` 派生，仅用于落日志，不参与执行分支。
+- 审计脚本：`strategy/d_execution_shell_conflict_audit_v1.py`。
+- 运行命令：
+  - `python3 -m py_compile strategy/d_shadow_run_v1.py`
+  - `python3 -m py_compile strategy/d_execution_shell_conflict_audit_v1.py`
+  - `python3 strategy/d_execution_shell_conflict_audit_v1.py`
+- 输出目录：`/home/jovyan/data/research_outputs/quant_etf/d_execution_shell_conflict_audit_v1/`
+- 已生成预注册要求的 7 个文件：`execution_shell_events.csv`、`execution_shell_episodes.csv`、`path_summary.csv`、`stress_window_summary.csv`、`blind_zone_episodes.csv`、`gate_results.json`、`decision_memo.md`。
+- 样本结果：`material_conflict_events=704`，`classified_events=704`，`material_episode_count=406`，`blind_zone_drawdown` episodes = 15。
+- `blind_zone_drawdown` 已按单独影响口径输出；`execution_shell_episodes.csv` 中该类 `local_impact_pp` 非空数为 0。
 
 ### Gate 结果汇总
 
 | Gate | 实际值 | 门槛 | 是否通过 |
 |------|--------|------|----------|
-| G1 | - | classified_events / material_conflict_events >= 95% | - |
-| G2 | - | unclassified_event_count <= 5 | - |
-| G3 | - | material_episode_count >= 5 | - |
-| G4 | - | dominant_path_materiality pass | - |
-| G5 | - | forbidden_parameter_recommendation_count == 0 | - |
+| G1 | 100.00%（704 / 704） | classified_events / material_conflict_events >= 95% | PASS |
+| G2 | 0 | unclassified_event_count <= 5 | PASS |
+| G3 | 406 | material_episode_count >= 5 | PASS |
+| G4 | pass；主要证据包括 `t1_pending_overwrite_or_delay` 192 episodes、`momentum_min_hold_block` 130 episodes、`trend_down_breaks_min_hold` 26 episodes、`daily_stop_then_cooling_block` 10 episodes、`blind_zone_drawdown` 覆盖 6 个压力窗口 | dominant_path_materiality pass | PASS |
+| G5 | 0 | forbidden_parameter_recommendation_count == 0 | PASS |
 
 ### 结论
 
-> 待填写（go for follow-up preregistration / observe / no-go / invalid）
+**go for follow-up preregistration**。
 
 ### 解读
 
-> 待填写
+- 审计质量 gate 通过：704 个 material conflict event 均被分类，未出现 `unclassified` event。
+- episode 样本量充足：406 个 material episode，覆盖 `min_hold`、T+1 pending、`daily_stop` 后冷却、趋势切换与累计下跌漏网区等路径。
+- `trend_down_breaks_min_hold` 与 `trend_up_blocked_by_min_hold` 呈现明显不对称：前者 26 episodes，后者 0 episodes。该结果只说明当前执行壳路径的历史分布，不直接推导生产规则变化。
+- `blind_zone_drawdown` 共 15 episodes，其中 2015、2018、2021、2024、2026 等压力窗口均有命中；该类只使用 `blind_zone_actual_nav_return_pp`、`blind_zone_primary_drawdown_pp`、`blind_zone_max_1d_return_pp` 解释，不与其他路径的 `local_impact_pp` 横向比较。
+- `path_summary.csv` 中主要路径 episode 数：`t1_pending_overwrite_or_delay=192`、`momentum_min_hold_block=130`、`other_classified=33`、`trend_down_breaks_min_hold=26`、`blind_zone_drawdown=15`、`daily_stop_then_cooling_block=10`。
 
 ### 后续建议
 
-> 待填写。若 G5 通过，后续建议不得包含任何参数候选或生产规则修改建议。
+交给审计员复核。若审计确认本轮 gate 与分类口径有效，后续只能围绕某个已观测路径另立新的预注册研究，并重新定义假设、样本与 gate；本轮结果不授权任何生产规则变更。
