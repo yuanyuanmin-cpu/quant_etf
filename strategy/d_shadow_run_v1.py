@@ -598,6 +598,15 @@ def run_shadow_replay(
             final_weights = current_weights(open_trade)
             action_required = False
 
+        if normal_target is None:
+            raw_signal_reason = "data_not_ready"
+        elif normal_target_mode == "bear" and bool(raw_bear_double_negative):
+            raw_signal_reason = "bear_double_negative_fallback_to_511010"
+        elif bool(normal_target in BULL_ETFS and normal_ratio < 1.0):
+            raw_signal_reason = "momentum_target_with_rulec_clean"
+        else:
+            raw_signal_reason = "momentum_target"
+
         hold_days = current_hold_days
         min_hold_remaining = None
         if hold_days is not None:
@@ -642,6 +651,10 @@ def run_shadow_replay(
                 "ma200_status": mode if mode in {"bull", "bear"} else "not_ready",
                 "bull_pool_mom20_rank": rank_pool(momentum, current_date, BULL_ETFS),
                 "bear_pool_mom20_rank": rank_pool(momentum, current_date, BEAR_ETFS),
+                "raw_signal_target": normal_target,
+                "raw_signal_target_name": target_name(normal_target),
+                "raw_signal_weights": allocation_weights(normal_target, normal_ratio) if normal_target else {},
+                "raw_signal_reason": raw_signal_reason,
                 "raw_momentum_target": normal_target,
                 "raw_momentum_target_name": target_name(normal_target),
                 "raw_target_mode": normal_target_mode,
