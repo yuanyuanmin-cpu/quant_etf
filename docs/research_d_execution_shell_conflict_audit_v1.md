@@ -258,3 +258,35 @@ go 后允许的下一步只有：
 ### 后续建议
 
 交给审计员复核。若审计确认本轮 gate 与分类口径有效，后续只能围绕某个已观测路径另立新的预注册研究，并重新定义假设、样本与 gate；本轮结果不授权任何生产规则变更。
+
+---
+
+## 【审计定论 - 2026-06-18】
+
+**审计结论:** 未发现 P0/P1 阻塞问题。最终结论：`confirm go for follow-up preregistration`。
+
+这里的 go 仅表示允许后续另立预注册研究，不表示生产化，不授权修改 `min_hold` / T+1 / `daily_stop` / MA200 / RuleC / ETF 池等冻结规则。
+
+### Findings
+
+| 严重级别 | 结论 |
+|----------|------|
+| P0 | 无 |
+| P1 | 无 |
+| P2 | `blind_zone_drawdown` 有 1 条 episode 日期口径错误。`strategy/d_execution_shell_conflict_audit_v1.py` 在遇到 `daily_stop_signal` 时先更新 `trough_pos`，随后把 `end_pos` 回拨到 `breach_pos - 1`，导致 `blind_zone_episodes.csv` 中 `BZ-0001` 出现 `trough_date=2015-06-26` 晚于 `end_date=2015-06-17`。这违反预注册的“退出前最低点”口径，也污染 memo 对该条 blind-zone 的解释。该问题不阻塞整体 go，因为非 blind-zone 路径已独立满足 G4；但 `blind_zone_drawdown` 子表和相关 memo 行在引用前应修正并重跑。 |
+| P3 | 输出目录说明有环境映射差异。预注册 / 回填写的是 `/home/jovyan/data/...`，当前可见产物实际在 `D:/Quant/data/research_outputs/quant_etf/d_execution_shell_conflict_audit_v1/`。7 个要求文件均存在；这是可复核性说明问题，不影响结果本身。 |
+| P3 | `blind_zone_drawdown` 以 synthetic event 追加，部分日期与普通 event 同日并存。每行 event / episode 都只有一个主分类，`secondary_flags` 未改变主分类；但同一日期存在普通路径与 blind-zone synthetic event 并列，后续文档最好明确 blind-zone event 是 episode 标记，不是同一日优先级分类的第二主分类。 |
+
+### 核验摘要
+
+- 证据链通过：`b433427` 预注册早于 `66fe16f` instrumentation、`520a8c0` 实现、`f84bc32` 结果回填。
+- 预注册区 hash 一致，结果只回填在【执行后填写】区域。
+- 规则边界通过：未发现生产策略规则修改；instrumentation 只在 `run_shadow_replay` 追加 `raw_signal_target` / `raw_signal_weights` / `raw_signal_reason` 日志字段。
+- 独立复算 gate：G1 = 704 / 704 = 100%，G2 = 0，G3 = 406，G4 = PASS，G5 = 0。
+- `path_summary.csv` / memo 已包含 `trend_down_breaks_min_hold=26` vs `trend_up_blocked_by_min_hold=0` 的不对称对比。
+
+### 审计后处理
+
+- 本轮可标记为 `confirm go for follow-up preregistration`。
+- P2 不阻塞本轮 gate 结论，但若未来要引用 `blind_zone_drawdown` 专表或 memo 中对应行，必须先修正并重跑。
+- 本轮结果仍不授权任何生产规则变更；后续若要研究具体路径，必须重新预注册。
