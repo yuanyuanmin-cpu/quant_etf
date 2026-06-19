@@ -114,26 +114,42 @@
 
 ### 验证结果
 
-> 待填写
+- **运行环境：** 容器 `quant_jupyter`（numpy 1.26.4 / pandas 2.1.4），脚本 `strategy/d_blind_zone_drawdown_audit_v1.py`，`python3 -m py_compile` 通过。
+- **输入复现性（防漂移）：** 实现前从已 commit（`8db9621`）的执行壳审计脚本重跑到临时目录，`blind_zone_episodes.csv` 与现有产物 **SHA256 完全一致**（`7cac4f3a…`，16 行 = 1 表头 + 15 episode，逐行 `diff` 为空）。在未漂移输入上继续。
+- **输出目录：** `/home/jovyan/data/research_outputs/quant_etf/d_blind_zone_drawdown_audit_v1/`（非 repo），产物：`gate_results.json` / `decision_memo.md`（utf-8-sig） / `blind_zone_independent_episodes.csv` / `merge_decisions.csv`。
+- **方法层自检：** `counterfactual_simulation_count = 0`（脚本只对已实现量重新打标签/聚合，无任何替代止损 / 累计 / trailing / N 日确认反事实）；`forbidden_parameter_recommendation_count = 0`（memo 文本经禁用模式扫描）。
+- **独立性合并自检：** 15 条源 episode → **15 个独立单位，0 合并**；14 对相邻判定逐对落盘（`merge_decisions.csv`），`effective_independent_episode_count` 由规则算出、未硬编码。同码相邻对均被「`actual_exit_or_segment_end` 段终止」子句挡住（BZ-0003/0004、BZ-0009/0010、BZ-0011/0012）；唯一同码且段延续的 BZ-0007→BZ-0008（均 159915、`half_recovery`）被「无新 peak」子句正确判不合并（curr.peak 3.293 > prev.peak 2.195，2020 vs 2021 不同段）。BZ-0008/0009 为 159915→510500 轮动，按同码子句天然不合并——**未使用任何日历间隔 N**。
 
 ### Gate 结果汇总
 
 | Gate | 实际值 | 门槛 | 是否通过 |
 |------|--------|------|----------|
-| G1 | — | 8 | — |
-| G2 | — | ≥3 窗口 / ≥2 ETF | — |
-| G3 | — | 70% | — |
-| G4 | — | 0 | — |
-| G5 | — | 0 | — |
+| G1 | `effective_independent_episode_count` = 15 | 8 | ✅ 通过（>=） |
+| G2 | 6 个压力窗口 / 3 只 bull ETF | ≥3 窗口 / ≥2 ETF | ✅ 通过 |
+| G3 | `slow_grind_share`（−5% 档，跌幅加权）= **53.65%** | 70% | 分支判定：**< 70% → flag-for-future** |
+| G4 | `counterfactual_simulation_count` = 0 | 0 | ✅ 通过（==） |
+| G5 | `forbidden_parameter_recommendation_count` = 0 | 0 | ✅ 通过（==） |
+
+> 三切点稳健性附注（描述性，不参与 gate）：`slow_grind_share` = **33.90%（−4%）/ 53.65%（−5%）/ 75.05%（−6%）**。
 
 ### 结论
 
-> 待填写（observe-only / flag-for-future + 理由）
+**`flag-for-future`（零生产动作）。**
+
+−5% 档 `slow_grind_share` = 53.65% < 70%，即 near-miss 子模式（最坏单日落在 −5%~−7%、接近触发单日止损）贡献了 46.35% ≥ 30% 的逃逸跌幅，按预注册 H3 分支判为 **flag-for-future**：存在一个可描述子模式，仅作为「未来可另立预注册研究」的候选**记录在案**，**当前仍零生产动作**。
+
+> 说明：本结果与 handoff「预期大概率 observe-only」的事前估计**不同**——以脚本实算为准。两个分支（observe-only / flag-for-future）当前动作都是「不改任何生产规则」，H3 只决定线程归档方式（硬关闭 vs 标记待议）。本轮 G1/G2/G4/G5 全部通过、G3 给出明确分支判定，按预注册「成功标准」即为**成功产出**（本研究不存在「go = 生产化」）。
 
 ### 解读
 
-> 待填写
+- **盲区是真实且跨域的结构属性，但不构成可针对的 edge。** 15 个独立 episode 横跨 2015/16/18/19/20/21/24/25/26 共 9 个日历年、3 只 bull ETF、6 个压力窗口，证明「累计跌幅达 −7% 但无单日触发单日止损」是一条贯穿全样本的结构路径，而非偶发。
+- **near-miss 与 slow_grind 之间是连续谱，无干净断点。** `slow_grind_share` 随切点从 33.90%（−4%）单调升到 75.05%（−6%），跨度极大且在 −6% 档会翻转为「慢磨主导」。这说明「子模式」高度依赖切点位置，是连续分布的产物，不是一个可被单日阈值精准切除的离散结构。该敏感性本身就是「不应据此改止损」的核心证据。
+- **逃逸跌幅口径为已实现价格量，无反事实。** escaped_dd = 合并单位 peak→trough 的已实现跌幅；worst_1d = 已实现最坏单日。全程未计算任何「换个阈值能救回多少」的数字（G4=0），故 memo 中不存在任何支持改止损的量化推力——这正是预注册⑥红线（v1b 教训转译）要在方法层掐断的源头。
+- **与 v1b 的机制一致性。** 本研究的盲区损害正是 2015 型连续阴跌；v1b 已用全周期回测证明此类损害靠「连续 N 日确认 / 延迟翻转」救不回来（Calmar 1.37→0.78），直接反驳「改止损时机能更好」的直觉。
 
 ### 后续建议
 
-> 待填写
+- **本轮：零生产变更。** 不改 −7% 单日止损或任何冻结规则（20 日动量 / 25% RuleC / 10 日 min_hold / MA200 / ETF 池 / T+1 / 成本）。
+- **登记而非启动：** 仅把「near-miss 子模式」登记为未来候选方向，不在本轮启动任何实现或反事实研究。
+- **未来若研究，须重新立项：** 须单独预注册（新假设 / 新样本 / 新 gate），并在预注册阶段即承诺红线（禁「能救回多少」反事实、禁参数倒推），复用本研究 G4/G5 护栏。任何「重新审视止损」的提案，须先迈过本研究的执行前锁定 + commit 哈希链与 v1b 的代价证据。
+- **治理价值已兑现：** 本研究把「止损有盲区」的模糊担忧固化为有边界、有数字、带 git 哈希链的既定事实——这是其预先声明的最强产出。
