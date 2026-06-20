@@ -13,7 +13,7 @@
 | `d_ma200_break_audit_v1a` | 机制诊断 | 审计 `confirm go`；允许立项 v1b 反事实回测 |
 | `d_ma200_break_audit_v1b` | 机制反事实回测 | 审计 `confirm no-go`；停止 MA200 牛转熊确认 / 延迟翻转方向 |
 | `d_execution_shell_conflict_audit_v1` | 执行机制审计 | 审计 `confirm go for follow-up preregistration`；不生产化 |
-| `d_blind_zone_drawdown_audit_v1` | 机制刻画审计 | 预注册**已锁定**（2026-06-19）；待 commit→实现；预期 `observe-only` |
+| `d_blind_zone_drawdown_audit_v1` | 机制刻画审计 | 审计 **confirm flag-for-future**（闭环，零生产动作）；near-miss↔slow_grind 连续谱、无 edge、不改止损 |
 | `d_momentum_min_hold_block_v1` | retrospective | 路径归档：真实因果、历史无 edge；非预注册 |
 
 ## 详情
@@ -101,12 +101,12 @@
 ### `d_blind_zone_drawdown_audit_v1`
 
 - 文档类型：`research_d_*` / 机制刻画审计。
-- 主文档：`docs/research_d_blind_zone_drawdown_audit_v1.md`（预注册**已锁定** 2026-06-19）。
+- 主文档：`docs/research_d_blind_zone_drawdown_audit_v1.md`（预注册+结果+审计定论，全闭环）。
 - 基线：`D100 RuleC_clean @ 2026-06-09`。
-- 主脚本：`strategy/d_blind_zone_drawdown_audit_v1.py`（待开发工程师实现）。
+- 主脚本：`strategy/d_blind_zone_drawdown_audit_v1.py`（已实现，commit `3e46234`）。
 - 输出目录：`/home/jovyan/data/research_outputs/quant_etf/d_blind_zone_drawdown_audit_v1/`。
-- 主 memo：`decision_memo.md`（待生成）。
-- 备注：承接执行壳审计；纯描述刻画，方法层禁一切反事实（G4，含替代止损 / 累计止损 / N 日确认）+ 输出治理红线（G5）；预期 `observe-only`，价值在治理护栏。
+- 主 memo：`decision_memo.md`（+ `gate_results.json` / `blind_zone_independent_episodes.csv` / `merge_decisions.csv`，均非 repo）。
+- 备注：审计 `confirm flag-for-future`（零生产动作，可归档）。证据链：预注册锁定 `8768dac`→实现+回填 `3e46234`→审计定论。G3=53.65%<70%(−5%)，但 near-miss↔slow_grind 连续谱（三切点 33.90/53.65/75.05 高度敏感）⇒ 无 edge、不应改止损；纯描述、G4 零反事实/G5 零参数建议经审计文级核查。唯一 finding P3（segment 代理，仅脚本复用须修）。
 
 ### `d_momentum_min_hold_block_v1`
 
