@@ -1,4 +1,4 @@
-# Execution Shell Conflict Audit V1
+﻿# Execution Shell Conflict Audit V1
 
 **研究名:** `d_execution_shell_conflict_audit_v1`
 **生成日期:** 2026-06-18
@@ -232,6 +232,8 @@ go 后允许的下一步只有：
 - 已生成预注册要求的 7 个文件：`execution_shell_events.csv`、`execution_shell_episodes.csv`、`path_summary.csv`、`stress_window_summary.csv`、`blind_zone_episodes.csv`、`gate_results.json`、`decision_memo.md`。
 - 样本结果：`material_conflict_events=704`，`classified_events=704`，`material_episode_count=406`，`blind_zone_drawdown` episodes = 15。
 - `blind_zone_drawdown` 已按单独影响口径输出；`execution_shell_episodes.csv` 中该类 `local_impact_pp` 非空数为 0。
+- P2 修复后已重跑脚本：`blind_zone_drawdown` 的 `trough_pos` 由最终 episode 区间 `[start_pos, end_pos]` 内重新计算，并新增校验 `start_date <= trough_date <= end_date`、`blind_zone_drawdown.local_impact_pp` 为空、`blind_zone_max_1d_return_pp` 未触发 `daily_stop_signal` 口径。
+- P2 修复后复核结果：`blind_zone_episodes.csv` 日期顺序异常行数 = 0；`BZ-0001` 修正为 `start_date=2015-06-12`、`trough_date=2015-06-25`、`end_date=2015-06-25`；`blind_zone_drawdown.local_impact_pp` 非空数 = 0；`blind_zone_max_1d_return_pp` 最小值 = `-6.7237pp`，未达到 `-7%` 单日止损口径。
 
 ### Gate 结果汇总
 
@@ -253,6 +255,7 @@ go 后允许的下一步只有：
 - episode 样本量充足：406 个 material episode，覆盖 `min_hold`、T+1 pending、`daily_stop` 后冷却、趋势切换与累计下跌漏网区等路径。
 - `trend_down_breaks_min_hold` 与 `trend_up_blocked_by_min_hold` 呈现明显不对称：前者 26 episodes，后者 0 episodes。该结果只说明当前执行壳路径的历史分布，不直接推导生产规则变化。
 - `blind_zone_drawdown` 共 15 episodes，其中 2015、2018、2021、2024、2026 等压力窗口均有命中；该类只使用 `blind_zone_actual_nav_return_pp`、`blind_zone_primary_drawdown_pp`、`blind_zone_max_1d_return_pp` 解释，不与其他路径的 `local_impact_pp` 横向比较。
+- 审计 P2 的 `BZ-0001 trough_date > end_date` 问题已修正；修正后 `blind_zone_drawdown` episode 数和 G1-G5 gate 结论不变。
 - `path_summary.csv` 中主要路径 episode 数：`t1_pending_overwrite_or_delay=192`、`momentum_min_hold_block=130`、`other_classified=33`、`trend_down_breaks_min_hold=26`、`blind_zone_drawdown=15`、`daily_stop_then_cooling_block=10`。
 
 ### 后续建议
@@ -273,7 +276,7 @@ go 后允许的下一步只有：
 |----------|------|
 | P0 | 无 |
 | P1 | 无 |
-| P2 | `blind_zone_drawdown` 有 1 条 episode 日期口径错误。`strategy/d_execution_shell_conflict_audit_v1.py` 在遇到 `daily_stop_signal` 时先更新 `trough_pos`，随后把 `end_pos` 回拨到 `breach_pos - 1`，导致 `blind_zone_episodes.csv` 中 `BZ-0001` 出现 `trough_date=2015-06-26` 晚于 `end_date=2015-06-17`。这违反预注册的“退出前最低点”口径，也污染 memo 对该条 blind-zone 的解释。该问题不阻塞整体 go，因为非 blind-zone 路径已独立满足 G4；但 `blind_zone_drawdown` 子表和相关 memo 行在引用前应修正并重跑。 |
+| P2 | 原 `blind_zone_drawdown` 有 1 条 episode 日期口径错误。`strategy/d_execution_shell_conflict_audit_v1.py` 在遇到 `daily_stop_signal` 时先更新 `trough_pos`，随后把 `end_pos` 回拨到 `breach_pos - 1`，导致 `blind_zone_episodes.csv` 中 `BZ-0001` 出现 `trough_date=2015-06-26` 晚于 `end_date=2015-06-17`。该问题已由 `8db9621` 修复并经审计复核通过；修复后 `blind_zone_episodes.csv` 日期顺序异常行数为 0，非 blind-zone 路径和 G1-G5 gate 结果未变。 |
 | P3 | 输出目录说明有环境映射差异。预注册 / 回填写的是 `/home/jovyan/data/...`，当前可见产物实际在 `D:/Quant/data/research_outputs/quant_etf/d_execution_shell_conflict_audit_v1/`。7 个要求文件均存在；这是可复核性说明问题，不影响结果本身。 |
 | P3 | `blind_zone_drawdown` 以 synthetic event 追加，部分日期与普通 event 同日并存。每行 event / episode 都只有一个主分类，`secondary_flags` 未改变主分类；但同一日期存在普通路径与 blind-zone synthetic event 并列，后续文档最好明确 blind-zone event 是 episode 标记，不是同一日优先级分类的第二主分类。 |
 
@@ -288,5 +291,9 @@ go 后允许的下一步只有：
 ### 审计后处理
 
 - 本轮可标记为 `confirm go for follow-up preregistration`。
-- P2 不阻塞本轮 gate 结论，但若未来要引用 `blind_zone_drawdown` 专表或 memo 中对应行，必须先修正并重跑。
+- P2 已由开发工程师修复并经审计复核通过：`8db9621` 在 `strategy/d_execution_shell_conflict_audit_v1.py` 中增加区间内重算 trough 与输出前校验；`blind_zone_episodes.csv` 日期顺序异常行数为 0，`BZ-0001` 已修正为 `2015-06-12 <= 2015-06-25 <= 2015-06-25`；非 blind-zone 路径和 G1-G5 gate 结果未变。
 - 本轮结果仍不授权任何生产规则变更；后续若要研究具体路径，必须重新预注册。
+
+### P2 修复复核
+
+审计复核确认 P2 已修复：`blind_zone_episodes.csv` 当前日期顺序异常行数为 0；`BZ-0001` 已修正为 `2015-06-12 <= 2015-06-25 <= 2015-06-25`；`blind_zone_drawdown.local_impact_pp` 非空数仍为 0。非 `blind_zone_drawdown` 路径未被意外改变，Gate 结果未变：G1 100%（704/704）、G2 0、G3 406、G4 PASS、G5 0，overall 仍为 `go for follow-up preregistration`。预注册区 hash 仍与 `b433427` 一致；修复只影响执行后记录和审计脚本，不授权任何生产规则变更。
