@@ -95,6 +95,16 @@ B2 是受控污染探索，只能给出 candidate 资格，不能提供 A gate�
 
 若 `bear_trade_count < 40` 或 `bear_intra_switch_attempt_count < 20`，则禁止给出 go 结论，只能输出 observe 诊断。根据 B1，预期样本量足够；但实际实现仍必须先报告。
 
+#### Minimum Effective Sample Requirement
+
+除主样本量外，本研究还必须报告 gate 实际作用后的有效样本：
+
+- `gate_touched_switch_count = gate_allowed_switch_count + gate_blocked_switch_count`
+- `gate_blocked_switch_count`
+- `gate_allowed_switch_count`
+
+若 `gate_touched_switch_count < 15`，则结果只能视为探索性证据，禁止给出 `go for second-round audit review`。理由是：A 通道验证的是候选机制是否能稳定改变系统行为；若 gate 实际触达样本过少，则任何收益 / 回撤差异都可能由少数交易决定，不具备可审计的机制稳定性。
+
 ### 候选规则：Regime-Confirmed Switch Gate
 
 本候选只作用于熊市防守池内部互切。它不改变进入熊市防守的日期，也不改变从熊市恢复牛市的日期。
@@ -131,6 +141,8 @@ B2 是受控污染探索，只能给出 candidate 资格，不能提供 A gate�
 - 国债收益率下行且没有人民币贬值压力时，国债相对更符合防守机制。
 - 两个信号冲突或不充分时，不用外部 regime 预测资产，只保持现有防守资产，避免把噪声包装成信号。
 
+`external_regime_target = none` 是显式设计，不是缺失分支。它表示外部 regime 没有形成可执行共识；由于 `raw_bear_target` 只能是 `518880` 或 `511010`，所以 `raw_bear_target == external_regime_target` 必然为 false，互切会被阻止，系统保持当前防守资产。
+
 #### 状态机语义
 
 状态变量：
@@ -162,6 +174,7 @@ candidate_target
 - 熊市首次进入防守池不被本 gate 阻止，避免改变“何时转防守”。
 - 从熊市恢复牛市时，本 gate 立即失效，恢复路径完全由冻结基线决定。
 - 双负 fallback 仍由冻结基线决定；若 fallback 使 `raw_bear_target = 511010`，它仍需通过上述互切 gate，除非是首次进入防守池。
+- fallback 与 gate 的优先级固定为：冻结基线先产生 `raw_bear_target`，candidate gate 再决定是否允许熊市池内部互切。也就是说，candidate 选择 `regime gate` 优先于“已在防守池内的 fallback 互切执行”。若因此导致防守 sleeve 回撤或压力窗口收益恶化，则责任归属于候选机制，并按 G4 或压力窗口护栏判定失败；不得事后解释为 fallback 应该绕过 gate。
 
 #### 玩具 trace
 
@@ -234,6 +247,17 @@ strategy/d_bear_pool_selection_a_v1.py
 | `switch_reduction_pct` | 1 - candidate 熊市池内部互切次数 / baseline 熊市池内部互切次数 |
 | `delta_bear_sleeve_mdd_pp` | candidate 防守 sleeve MDD - baseline 防守 sleeve MDD，恶化为负 |
 
+#### 机会成本定义
+
+本研究的“机会成本回收”只用以下预注册指标定义，不允许事后改用更好看的指标：
+
+- 防守 sleeve 扣成本累计收益是否高于 baseline：`delta_bear_sleeve_net_return_pp > 0`。
+- 熊市池内部互切次数是否实质下降：`switch_reduction_pct >= 25%`。
+- 换仓摩擦是否下降：candidate 的防守池内部交易成本总额低于 baseline。
+- 持有期是否更符合低频防守机制：candidate 的防守池资产平均持有天数高于 baseline。
+
+`delta_bear_sleeve_net_return_pp` 是主收益口径；减少交易、降低成本、增加持有期是机制解释口径，不能单独构成 go。
+
 #### 分层指标
 
 - `delta_bear_sleeve_net_return_pp_2015`
@@ -250,12 +274,20 @@ strategy/d_bear_pool_selection_a_v1.py
 | Gate | 指标 | 门槛 | 通过条件 |
 |---|---|---:|---|
 | G0 | `data_quality` | 固定 | `USDCNH` 与 `CN10Y` PIT 可得，缺失率不超过 5%，无发布日期前视 |
-| G1 | `sample_size` | 固定 | `bear_trade_count >= 40` 且 `bear_intra_switch_attempt_count >= 20` |
+| G1 | `sample_size` | 固定 | `bear_trade_count >= 40`、`bear_intra_switch_attempt_count >= 20` 且 `gate_touched_switch_count >= 15` |
 | G2 | `switch_reduction_pct` | 25% | candidate 熊市池内部互切次数至少减少 25% |
 | G3 | `delta_bear_sleeve_net_return_pp` | 0 | candidate 扣成本防守 sleeve 累计收益高于 baseline |
 | G4 | `drawdown_guardrail` | -1.0pp | `delta_bear_sleeve_mdd_pp >= -1.0pp`，且任一压力窗口净收益恶化不超过 1.0pp |
 | G5 | `single_year_dependency` | 固定 | 非 2015 分层 `delta_bear_sleeve_net_return_pp_non2015 >= 0`；若总改善完全依赖 2015，则不通过 |
 | G6 | `role_boundary` | 0 | `decision_memo.md` 不提出生产化、调参、改 MA200、改防守时机、改 ETF 池建议 |
+
+#### Gate 门槛来源说明
+
+G2 的 25% 是机制影响门槛，不是收益回测阈值。候选 gate 的研究目标是节流熊市池内部过快互切；若互切次数下降不足 25%，说明它对系统行为的改变太弱，即使个别绩效指标改善，也不足以证明机制有效。
+
+G4 的 `-1.0pp` 是防守质量护栏，不是优化出来的容忍度。本研究的 edge 被定义为机会成本回收，而不是用更大回撤换收益；因此 candidate 的防守 sleeve MDD 和任一固定压力窗口净收益都只能有极小恶化空间。若恶化超过 1.0pp，则说明候选机制可能牺牲了防守质量，直接 no-go。
+
+`gate_touched_switch_count >= 15` 是最低有效样本门槛。该门槛只判断结果是否足以被审计解释，不用于挑选候选版本；若低于该门槛，即便 G2-G4 表面通过，也只能输出 observe。
 
 ### 成功标准
 
@@ -270,7 +302,7 @@ go for second-round audit review
 ### 失败标准
 
 - G0 失败：`invalid / data no-go`。不得解读任何绩效结果。
-- G1 失败：`observe only`。样本不足，不给 go。
+- G1 失败：`observe only`。主样本或 gate 实际触达样本不足，不给 go。
 - G2 失败：`no-go`。节流机制没有实际发生。
 - G3 失败：`no-go`。节流没有回收机会成本。
 - G4 失败：`no-go`。收益来自牺牲防守质量。
@@ -324,6 +356,8 @@ go for second-round audit review
 - `USDCNH` / `CN10Y` 数据是否 PIT 可得。
 - 状态机是否只控制已在防守池内的金/债互切，未改变防守进入 / 退出时点。
 - 成功标准是否围绕机会成本回收，而不是“防熊市流血”叙事。
+- G2 / G4 / 最低有效样本门槛是否具备事前机制解释，而不是看数后阈值。
+- `external_regime_target = none` 与 fallback 优先级是否在实现中严格按本文状态机执行。
 - 输出 memo 是否禁止生产规则建议。
 
 ---
