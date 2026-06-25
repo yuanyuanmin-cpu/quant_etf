@@ -103,6 +103,13 @@ B2 是受控污染探索，只能给出 candidate 资格，不能提供 A gate�
 - `gate_blocked_switch_count`
 - `gate_allowed_switch_count`
 
+`gate_touched_switch_count` 只统计满足以下条件的事件：
+
+- `current_asset` 属于 `{518880, 511010}`，即已经在防守池内。
+- `raw_bear_target != current_asset`，即存在真实互切尝试。
+
+不统计 `raw_bear_target == current_asset` 的保持日；黄金继续黄金、国债继续国债不属于 gate 触达样本。
+
 若 `gate_touched_switch_count < 15`，则结果只能视为探索性证据，禁止给出 `go for second-round audit review`。理由是：A 通道验证的是候选机制是否能稳定改变系统行为；若 gate 实际触达样本过少，则任何收益 / 回撤差异都可能由少数交易决定，不具备可审计的机制稳定性。
 
 ### 候选规则：Regime-Confirmed Switch Gate
@@ -124,6 +131,13 @@ B2 是受控污染探索，只能给出 candidate 资格，不能提供 A gate�
 - `CN10Y_yield` 必须使用日频市场收益率序列。
 - 若某数据源只能提供事后修订或发布日期不明确的数据，本研究实现必须 no-go for data quality，不得用宏观月度发布数据替代。
 - 若任一输入当日缺失，`external_regime_target = none`，不得前填超过 5 个交易日。
+
+CN10Y 数据源验证是 G0 前置审计项。实现可以编写数据审计代码，但在完成以下验证前，不得解释绩效结果或判定任何 gate：
+
+- 明确记录 `CN10Y_yield` 的数据源名称、口径和实际发布时间。
+- 验证 t 日数值在 t+1 执行前可得；若发布时间不明确，或可能用到 t+1 后才修订完成的 t 日数值，则判定 `invalid / data no-go`。
+- 检查样本期内是否存在事后修订；若存在修订，必须使用首次发布值。若无法取得首次发布值或无法验证修订历史，必须在 `sample_diagnostics.csv` 中披露，并按 G0 风险处理。
+- `USDCNH` 与 `CN10Y_yield` 均需输出按年缺失率，避免总缺失率掩盖早期年份或单一压力窗口的数据质量问题。
 
 #### 外部 regime target
 
@@ -155,6 +169,8 @@ external_regime_target
 candidate_target
 ```
 
+`current_asset` 固定指 decision date 收盘后、下一交易日执行前的实际持仓状态；不得在同一决策日内改用候选 gate 后或执行壳处理后的临时目标解释。
+
 每日更新顺序固定：
 
 1. 按冻结基线计算 `market_mode`。
@@ -185,6 +201,7 @@ candidate_target
 | 3 | bear | 518880 | 511010 | 0.4% | 6 | 518880 | 阻止互切，继续 518880 |
 | 4 | bear | 518880 | 511010 | -0.1% | -4 | 511010 | 允许切至 511010 |
 | 5 | bear | 511010 | 518880 | -0.2% | -3 | 511010 | 阻止互切，继续 511010 |
+| 5a | bear | 518880 | 511010 | 0.3% | 4 | 518880 | 阻止 fallback 切换，继续 518880（独立示例，非接续 row 5） |
 | 6 | bear | 511010 | 518880 | 0.5% | 2 | 518880 | 允许切至 518880 |
 | 7 | bull | 518880 | n/a | 0.1% | 1 | 518880 | gate 失效，按冻结基线恢复牛市 |
 
@@ -212,9 +229,9 @@ strategy/d_bear_pool_selection_a_v1.py
 
 | 文件 | 内容 |
 |---|---|
-| `sample_diagnostics.csv` | 样本量、年份分布、数据缺失、可用性诊断 |
-| `daily_path.csv` | baseline 与 candidate 每日目标、持仓、regime 输入、gate 决策 |
-| `switch_events.csv` | 熊市池内部互切尝试、允许 / 阻止原因、执行约束状态 |
+| `sample_diagnostics.csv` | 样本量、年份分布、数据缺失、可用性诊断；必须包含 `cn10y_data_source`、`cn10y_revision_count` 或无法验证修订历史的披露、`usdcnh_missing_by_year`、`cn10y_missing_by_year` |
+| `daily_path.csv` | baseline 与 candidate 每日目标、持仓、regime 输入、gate 决策；必须包含 `abs_usdcnh_20d_ret`、`abs_cn10y_20d_bp` 作为解释诊断列，不参与 gate 决策 |
+| `switch_events.csv` | 熊市池内部互切尝试、允许 / 阻止原因、决策日 / 实际执行日、执行约束状态；必须区分 `gate_reason = allowed / regime_mismatch / regime_none` 与 `execution_status = executed / delayed_by_min_hold / blocked_by_gate` |
 | `sleeve_performance.csv` | baseline 与 candidate 防守 sleeve 日收益、成本、净值、回撤 |
 | `year_summary.csv` | 年度与 2015 / 非 2015 分层结果 |
 | `stress_window_summary.csv` | 固定压力窗口结果 |
@@ -266,6 +283,7 @@ strategy/d_bear_pool_selection_a_v1.py
 - 各年份 `delta_bear_sleeve_net_return_pp`
 - `gate_blocked_switch_count` 与 `gate_allowed_switch_count`
 - 输入数据缺失率与前填天数分布
+- `switch_events.csv` 是否显式区分 `decision_date`、`actual_execution_date` 与 `execution_status`
 
 ### Gate 定义
 
@@ -273,7 +291,7 @@ strategy/d_bear_pool_selection_a_v1.py
 
 | Gate | 指标 | 门槛 | 通过条件 |
 |---|---|---:|---|
-| G0 | `data_quality` | 固定 | `USDCNH` 与 `CN10Y` PIT 可得，缺失率不超过 5%，无发布日期前视 |
+| G0 | `data_quality` | 固定 | `USDCNH` 与 `CN10Y` PIT 可得，缺失率不超过 5%，无发布日期前视；CN10Y 数据源前置验证完成且写入 `sample_diagnostics.csv` |
 | G1 | `sample_size` | 固定 | `bear_trade_count >= 40`、`bear_intra_switch_attempt_count >= 20` 且 `gate_touched_switch_count >= 15` |
 | G2 | `switch_reduction_pct` | 25% | candidate 熊市池内部互切次数至少减少 25% |
 | G3 | `delta_bear_sleeve_net_return_pp` | 0 | candidate 扣成本防守 sleeve 累计收益高于 baseline |
@@ -286,8 +304,11 @@ strategy/d_bear_pool_selection_a_v1.py
 G2 的 25% 是机制影响门槛，不是收益回测阈值。候选 gate 的研究目标是节流熊市池内部过快互切；若互切次数下降不足 25%，说明它对系统行为的改变太弱，即使个别绩效指标改善，也不足以证明机制有效。
 
 G4 的 `-1.0pp` 是防守质量护栏，不是优化出来的容忍度。本研究的 edge 被定义为机会成本回收，而不是用更大回撤换收益；因此 candidate 的防守 sleeve MDD 和任一固定压力窗口净收益都只能有极小恶化空间。若恶化超过 1.0pp，则说明候选机制可能牺牲了防守质量，直接 no-go。
+若 G3 通过但 `delta_bear_sleeve_net_return_pp < 0.5pp`，`decision_memo.md` 必须分解改善来源：成本节省、持有期变化、交易次数变化；若未提供分解，则视为 G6 违规，而不是把 G3 改判为不通过。
 
 `gate_touched_switch_count >= 15` 是最低有效样本门槛。该门槛只判断结果是否足以被审计解释，不用于挑选候选版本；若低于该门槛，即便 G2-G4 表面通过，也只能输出 observe。
+
+若 `gate_touched_switch_count` 在 15-25 之间，`decision_memo.md` 必须披露“样本量接近最低门槛，机制解释置信度有限”，不得使用强结论语言。
 
 ### 成功标准
 
@@ -318,6 +339,9 @@ go for second-round audit review
 - 固定压力窗口表。
 - 去除成本与加入冻结成本的对照表。
 - `external_regime_target = none` 的天数占比。
+- 若 `external_regime_target = none` 占比超过 50%，`decision_memo.md` 必须单列“真 regime 冲突阻止次数”与“无共识阻止次数”，避免把无共识误读成 regime 失败。
+- `gate_reason` 分布：`allowed`、`regime_mismatch`、`regime_none` 的次数与占比。
+- `gate_allowed_switch` 事件发生时，`abs_usdcnh_20d_ret` 与 `abs_cn10y_20d_bp` 的 p10 / p25 / p50 / p75 / p90 分位数；若允许切换主要集中在近零弱信号区域，`decision_memo.md` 必须披露并解释，但不得据此新增阈值。
 - 被阻止的 switch 中，下一次允许互切前的等待天数分布。
 
 ### 禁止事项
@@ -344,7 +368,7 @@ go for second-round audit review
 | 双负 fallback 到 `511010` | 不修改 |
 | `min_hold(10)` | 不修改，candidate target 之后仍按冻结执行壳处理 |
 | T+1 | 不修改 |
-| 成本假设 | 不修改 |
+| 成本假设 | 不修改；候选路径成本计算完全沿用 `D100 RuleC_clean @ 2026-06-09` 的成本配置 |
 | `daily_stop` | 不修改 |
 | RuleC | 不修改；熊市防守池内部研究不触碰 RuleC |
 
@@ -357,7 +381,10 @@ go for second-round audit review
 - 状态机是否只控制已在防守池内的金/债互切，未改变防守进入 / 退出时点。
 - 成功标准是否围绕机会成本回收，而不是“防熊市流血”叙事。
 - G2 / G4 / 最低有效样本门槛是否具备事前机制解释，而不是看数后阈值。
+- `external_regime_target = none` 的占比是否同步披露，并与“真 regime 冲突阻止次数”分开解释。
+- regime 冲突处理是否严格按以下逻辑实现：`USDCNH` 与 `CN10Y` 信号冲突时 `external_regime_target = none`，`none` 与 `{518880, 511010}` 中任何 `raw_bear_target` 都不相等，因此阻止互切并保持 `current_asset`。
 - `external_regime_target = none` 与 fallback 优先级是否在实现中严格按本文状态机执行。
+- fallback 与 gate 的优先级是否严格实现为：冻结基线先产生含双负 fallback 的 `raw_bear_target`，candidate gate 再决定是否允许熊市池内部互切；若 fallback 产生的 `raw_bear_target` 被 gate 阻止，系统保持 `current_asset`，且若因此恶化防守 sleeve，责任归属于候选机制并按 G4 判定。
 - 输出 memo 是否禁止生产规则建议。
 
 ---
