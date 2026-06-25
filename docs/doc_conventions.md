@@ -77,3 +77,40 @@ research_d_ma200_break_audit_v1a.md     ← 对应脚本 d_ma200_break_audit_v1a
 两次 commit,不是一次:
 - 第一次(预注册定版后,跑之前):这是防 HARKing 的关键。因为 commit 时间戳在结果产生之前,git 历史能硬证明"门槛是先定的"。这正是这次 v1a 缺的那一环。
 - 第二次(结果回填后):把验证结果、审计定论一起入库,完成完整记录。
+
+## 路径依赖规则的写法
+
+涉及跨日状态、累计窗口、回补/触发/退出、容器切换的规则，不能只写 pandas/numpy 公式。expanding(), rolling(), cummax(), shift(), groupby(), ffill() 等表达式只能作为实现提示，不能替代研究协议。
+
+必须同时写清楚三层内容：
+
+1. **状态机语义**：列出状态变量、初始值、每日更新顺序、触发条件、结束条件、reset 条件。
+2. **边界归属**：说明触发日/结束日是否包含在事件内，容器退出当天是否仍属旧容器，t 日信号使用 t 还是 t-1 状态。
+3. **玩具序列 trace**：用 5-8 行手工价格序列列出每一天的输入、状态、输出，覆盖至少一个正常触发、一次回补、一次二次触发、一次容器退出。
+
+推荐模板：
+
+~~~text
+state:
+  in_event = false
+  peak = ...
+
+for each date t:
+  1. update container membership
+  2. update/reset peak
+  3. compute drawdown
+  4. if not in_event and trigger: start event
+  5. if in_event and exit/recovery: end event
+~~~
+
+玩具 trace 表：
+
+| t | close | container? | peak_before | drawdown | action | peak_after | event_id |
+|---|------:|------------|------------:|---------:|--------|-----------:|---------:|
+| 1 | ... | ... | ... | ... | ... | ... | ... |
+
+写协议时，如果公式和状态机语义冲突，**以状态机语义为准**，并删掉或改写会误导开发的公式。不要把“口头意图 + 某个 pandas 表达式”混在一起当成锁定规格。
+
+实现完成后，路径依赖规则必须先产结构诊断，再产 KPI 或裁决数字。结构诊断至少包括：容器数、事件数、容器到事件数量分布、长事件是否符合预期、关键边界样例。若结构诊断偏离预期，先停下来澄清规格，不要先解释 KPI。
+
+Errata 只能修正“实现偏离已锁定状态机”的问题。若事后发现状态机本身没写清楚，新增 reset、边界归属、窗口定义等语义，必须标记为“规格补充/新口径”，不能伪装成 implementation bug fix。

@@ -118,6 +118,18 @@
 - 主 memo：本文档自身。
 - 备注：关闭 `momentum_min_hold_block` 方向；判定真实因果、历史无 edge，区别于"噪声路径"；非预注册、非防 HARKing 证据。
 
+### bear_pool_selection_b2
+
+- 文档类型：scratch 协议 + B2 裁决 + handoff 审计结论；污染探索，不是 A 通道预注册主文档。
+- 协议文件：scratch/b2_protocol_bear_pool_selection_v1.md。
+- B1 记录：scratch/b1_bear_pool_selection_v1.md。
+- 污染登记：scratch/b2_pollution_log.md。
+- 研究员裁决：scratch/verdict_bear_pool_selection_b2_final.md。
+- 审计结论：docs/handoffs/handoff_20260624_audit_bear_pool_b2_verdict.md。
+- 主脚本：strategy/b2_peek_bear_pool_selection_v1.py。
+- 输出目录：/home/jovyan/data/research_outputs/quant_etf/b2_peek_bear_pool_selection_v1/。
+- 备注：审计允许进入 A 通道筹备，但仅为 candidate 资格；edge 定性为已转防守后避险资产选择的机会成本，不是防止熊市流血；A 预注册必须重新盲设 gate，不得继承 B2 数值，并须第二轮审计复核 gate 实际执行。
+
 ## 使用说明
 
 - 新研究进入执行前预注册时，先新增 `docs/research_d_<name>_vN.md`，并同步添加本索引条目。
