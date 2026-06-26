@@ -22,10 +22,11 @@
 ### 严禁执行的命令
 
 ```
-git push / git commit / git reset / git checkout
 rm / mv（删除或覆盖文件）
 pip install / npm install
 ```
+
+git 操作分级授权、commit/push checklist、Co-Authored-By 署名规范，统一见 `docs/git_workflow.md`。涉及 commit / push / 切分支前必读，不要凭记忆操作。严禁（任何情况）：`git reset --hard` / `git rebase -i` / `git push --force` / `git push 到 main/master` / `git add .` / `git checkout -- <file>` / `git checkout . / -f` / `git restore <工作区文件>` / 删分支。
 
 ### 严禁修改的生产策略参数
 
@@ -84,8 +85,9 @@ python环境在docker exec quant_jupyter
 每次开始审计，**按顺序**完成以下步骤：
 
 ```
-[ ] 1. 阅读 docs/_context.md → 按其中列出的顺序继续阅读
-[ ] 2. 向用户说明：当前准备审计的范围
+[ ] 1. 阅读 docs/_environment.md（环境地图：路径映射、容器入口）
+[ ] 2. 阅读 docs/_context.md → 按其中列出的顺序继续阅读
+[ ] 3. 向用户说明：当前准备审计的范围
 ```
 
 > 不要从旧实验继续发散。后续研究必须以冻结基线为比较基准，单独立项、单独输出、单独写 memo。

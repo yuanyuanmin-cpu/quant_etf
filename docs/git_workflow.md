@@ -61,17 +61,98 @@ git push origin --delete feat/<描述>     # 删远端分支前先确认无关�
 
 ---
 
-## 严禁操作（沿用项目护栏）
+## Git 操作分级授权
+
+适用于所有 agent 角色（Research / Dev / Audit / Governance，Methodology 待 v2 立项后加入）。PM（人类用户）保留最终合并权。
+
+| Level | 操作 | 谁执行 | 说明 |
+|---|---|---|---|
+| L0 | `status` / `diff` / `log` / `fetch` / `branch -a` / `show` | agent 自由 | 只读 |
+| L1 | `add <具体文件>` / `restore --staged <file>` | agent 自由 | 暂存区可逆，禁 `add .` |
+| L2 | `commit`（本地，feature 分支） | agent 可执行，过 commit checklist | 本地操作，不影响远端 |
+| L3 | `push <feature 分支>` | agent 可执行，过 push checklist | blast radius 限于支线 |
+| L4 | `reset --hard` / `rebase -i` / `--amend` 已推送 commit / `push --force` / 丢弃工作区改动 | 仅用户当次明确授权 | 不可逆 |
+| L5 | merge feature → main | 仅用户在 web / 终审 | agent 不执行合并 |
+
+### commit checklist（每次 commit 前过一遍）
+
+1. `git branch --show-current` 确认不在 main / master（铁律 2）
+2. `git status` 把待 commit 文件列给用户看
+3. 显式 `git add <file1> <file2> ...`，**禁止 `git add .` / `git add -A`**
+4. 检查待 add 文件不在禁列：
+   - `.claude/*` 的 WIP 脏文件（非本次任务文件）
+   - `*.parquet` / `*.csv` / `*.json`（策略配置 JSON 除外）
+   - `docs/handoffs/*`
+   - `operator_state.json` / `operator_state_history.jsonl`
+   - `> 1 MB` 的非代码文件
+   - `*Zone.Identifier`
+5. commit message 用 heredoc，结尾按角色加 Co-Authored-By（见下）
+6. commit 后 `git log -1 --stat` 复核
+
+### push checklist（每次 push 前过一遍）
+
+1. `git branch --show-current` 确认不是 main / master
+2. 不带 `--force` / `--force-with-lease`（如需 force，停下来问用户，属 L4）
+3. 首次推该分支用 `git push -u origin <branch>`，后续 `git push origin <branch>`
+4. push 完告诉用户：「已推送到 `origin/<branch>`，可在 web 创建 PR」
+
+### PR 起草
+
+- agent 可以：起草 PR title 与 description 文本，供用户复制
+- agent 不可以：`gh pr create` / `gh pr merge`——PR 创建与合并由用户在 web 操作（L5）
+
+---
+
+## Co-Authored-By 署名规范
+
+commit 的协作者署名按 **Role** 记录，不按模型记录——责任来自 Role，模型只是 Identity。
+
+格式：`AIPlatform-Role-Index`
 
 ```text
-git push --force / push -f 到 main
-git reset --hard（除非明确知道在丢弃什么）
-git checkout / switch 时覆盖未提交改动
-删分支前不确认其独有 commit 是否已并入 main
-删远端分支前不确认是否会关闭关联 open PR
+Co-Authored-By: Claude-Research-01 <claude-research-01@quant-etf.local>
+Co-Authored-By: Codex-Research-01 <codex-research-01@quant-etf.local>
+Co-Authored-By: Claude-Dev-01 <claude-dev-01@quant-etf.local>
+Co-Authored-By: Claude-Audit-01 <claude-audit-01@quant-etf.local>
+Co-Authored-By: Claude-Governance-01 <claude-governance-01@quant-etf.local>
 ```
 
-> 删分支前自检：`git log --oneline main..<branch>` 看该分支有哪些 main 没有的 commit；为空才可安全删。
+规则：
+
+- 用 `.local` 保留域，不误关联真实邮箱 / 账户，署名纯审计语义
+- 一次 commit 由多个角色协作时，每个角色各占一行
+- PM（人类用户）是 commit 的 author，不出现在 Co-Authored-By
+- Role 清单：Research / Dev / Audit / Governance（Methodology 待 v2 立项后加入）
+- 多实例 / 跨平台用 Index 区分：`Claude-Research-01` / `Claude-Research-02` / `GPT-Research-01`
+
+---
+
+## 严禁操作（不可逆 / 高破坏，须用户当次明确授权 = L4/L5）
+
+```text
+git push --force / push -f （任何分支）
+git push 到 main / master
+git reset --hard
+git rebase -i
+git commit --amend  对已推送的 commit
+git add . / git add -A
+git checkout -- <file> / git checkout .   丢弃工作区改动
+git checkout -f / git switch -f           强制覆盖未提交改动
+git restore <file>（不带 --staged）         丢弃工作区改动
+git branch -D / 删远端分支
+```
+
+### 切分支安全规则
+
+`git switch <branch>` / `git checkout <branch>`（切分支，非丢文件）：
+
+1. 先 `git status` 确认工作区
+2. 干净 → 直接切
+3. 不干净 → **停下来问用户**，由用户决定 commit 还是 stash，agent 不自作主张 stash
+
+> git 本身在「切分支会覆盖未提交改动」时会拒绝；本规则强制 agent 先看一眼，避免误判。
+
+> 删分支前自检：`git log --oneline main..<branch>` 看该分支有哪些 main 没有的 commit；为空才可安全删。删远端分支前确认无关联 open PR。
 
 ---
 

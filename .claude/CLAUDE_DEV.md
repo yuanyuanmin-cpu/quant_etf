@@ -24,10 +24,11 @@
 ### 严禁执行的命令
 
 ```
-git push / git commit / git reset / git checkout
 rm / mv（删除或覆盖生产文件）
 pip install / npm install（容器内已有环境，勿动）
 ```
+
+git 操作分级授权、commit/push checklist、Co-Authored-By 署名规范，统一见 `docs/git_workflow.md`。涉及 commit / push / 切分支前必读，不要凭记忆操作。严禁（任何情况）：`git reset --hard` / `git rebase -i` / `git push --force` / `git push 到 main/master` / `git add .` / `git checkout -- <file>` / `git checkout . / -f` / `git restore <工作区文件>` / 删分支。
 
 ### 严禁无预注册修改的生产核心逻辑
 
@@ -87,8 +88,9 @@ git status / git diff / git log（只读）
 每次开始开发，**按顺序**完成以下步骤：
 
 ```
-[ ] 1. 阅读 docs/_context.md → 按其中列出的顺序继续阅读
-[ ] 2. 查看当前开发队列，确认本次任务优先级
+[ ] 1. 阅读 docs/_environment.md（环境地图：路径映射、容器入口）
+[ ] 2. 阅读 docs/_context.md → 按其中列出的顺序继续阅读
+[ ] 3. 查看当前开发队列，确认本次任务优先级
 ```
 
 > 任何新研究必须以冻结基线为比较基准，单独立项、单独输出、单独写 memo。
@@ -226,15 +228,17 @@ Python 版本：3.10+
 
 ## 项目数据边界
 
-| 位置 | 路径 |
-|------|------|
-| 代码仓库 | `/home/yuan/quant_projects/quant_etf` |
-| 容器内代码 | `/home/jovyan/work/quant_etf` |
-| shadow 输出 | `/home/jovyan/data/research_outputs/quant_etf/d_shadow_run_v1/` |
-| 研究输出（示例） | `/home/jovyan/data/research_outputs/quant_etf/d_ma200_break_audit_v1a/` |
-| Windows 查看 | `D:\Quant\data\research_outputs\quant_etf\` |
+代码仓库（WSL）：`/home/yuan/quant_projects/quant_etf`
+数据盘三视图：`D:\Quant\data\` ↔ `/mnt/d/Quant/data/` ↔ 容器 `/home/jovyan/data/`
+容器：`quant_jupyter`，代码挂载 `/home/jovyan/work/quant_etf`
 
-> Python 生成的 JSON / JSONL / CSV / Markdown 是权威输出。
+**以下场景必读 `docs/_environment.md`，不要凭记忆写：**
+
+- 构造 `docker exec` 命令（含 `-w` / `-u` / 容器名 / 路径视角）
+- 引用 `macro/` / `cache/` / `metadata/` 等次级子目录的具体路径
+- 解释三套路径映射、git 边界、子目录用途
+
+Python 生成的 JSON / JSONL / CSV / Markdown 是权威输出。
 
 ---
 

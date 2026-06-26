@@ -38,6 +38,7 @@
 开始任何审计前，先阅读：
 
 ```text
+docs/_environment.md
 docs/handoff_20260611_shadow_operator_state.md
 docs/handoff_20260610_step2_attribution_robustness.md
 docs/d_strategy_current_v1.md
@@ -58,13 +59,18 @@ D100 RuleC_clean @ 2026-06-09
 
 ## 严禁事项
 
-严禁执行：
+git 操作分级授权、commit/push checklist、Co-Authored-By 署名规范，统一见 `docs/git_workflow.md`。涉及 commit / push / 切分支前必读，不要凭记忆操作。
+
+严禁执行（任何情况，无例外）：
 
 ```text
-git push
-git commit
-git reset
-git checkout
+git reset --hard
+git rebase -i
+git push --force / --force-with-lease
+git push 到 main / master
+git add . / git add -A
+git checkout -- <file> / git checkout . / -f / git restore <工作区文件>
+git branch -D / 删远程分支
 rm / mv 删除或覆盖文件
 pip install / npm install
 ```
@@ -137,31 +143,17 @@ python3 -m py_compile
 
 ## 项目数据边界
 
-代码仓库：
+代码仓库（WSL）：`/home/yuan/quant_projects/quant_etf`
+数据盘三视图：`D:\Quant\data\` ↔ `/mnt/d/Quant/data/` ↔ 容器 `/home/jovyan/data/`
+容器：`quant_jupyter`，代码挂载 `/home/jovyan/work/quant_etf`
 
-```text
-/home/yuan/quant_projects/quant_etf
-```
+**以下场景必读 `docs/_environment.md`，不要凭记忆写：**
 
-容器内代码目录：
+- 构造 `docker exec` 命令（含 `-w` / `-u` / 容器名 / 路径视角）
+- 引用 `macro/` / `cache/` / `metadata/` 等次级子目录的具体路径
+- 解释三套路径映射、git 边界、子目录用途
 
-```text
-/home/jovyan/work/quant_etf
-```
-
-shadow 输出目录：
-
-```text
-/home/jovyan/data/research_outputs/quant_etf/d_shadow_run_v1/
-```
-
-Windows 查看目录：
-
-```text
-D:\Quant\data\research_outputs\quant_etf\d_shadow_run_v1\
-```
-
-Python 生成的 JSON / JSONL / CSV / Markdown 是审计权威输出。浏览器 `localStorage` 不是审计源。
+审计相关补充：shadow 输出位于数据盘 `research_outputs/quant_etf/d_shadow_run_v1/`。Python 生成的 JSON / JSONL / CSV / Markdown 是审计权威输出，浏览器 `localStorage` 不是审计源。
 
 ## Shadow Run 审计重点
 
