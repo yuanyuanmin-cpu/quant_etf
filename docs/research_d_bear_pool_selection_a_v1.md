@@ -231,7 +231,7 @@ strategy/d_bear_pool_selection_a_v1.py
 |---|---|
 | `sample_diagnostics.csv` | 样本量、年份分布、数据缺失、可用性诊断；必须包含 `cn10y_data_source`、`cn10y_revision_count` 或无法验证修订历史的披露、`usdcnh_missing_by_year`、`cn10y_missing_by_year` |
 | `daily_path.csv` | baseline 与 candidate 每日目标、持仓、regime 输入、gate 决策；必须包含 `abs_usdcnh_20d_ret`、`abs_cn10y_20d_bp` 作为解释诊断列，不参与 gate 决策 |
-| `switch_events.csv` | 熊市池内部互切尝试、允许 / 阻止原因、决策日 / 实际执行日、执行约束状态；必须区分 `gate_reason = allowed / regime_mismatch / regime_none` 与 `execution_status = executed / delayed_by_min_hold / blocked_by_gate` |
+| `switch_events.csv` | 熊市池内部互切尝试、允许 / 阻止原因、决策日 / 实际执行日、执行约束状态；必须区分 `gate_reason = allowed / regime_mismatch / regime_none` 与 `execution_status = executed / delayed_by_min_hold / n/a`；`execution_status` 只对 `gate_reason = allowed` 的事件取值，若 `gate_reason != allowed`，则阻止原因完全由 `gate_reason` 承载 |
 | `sleeve_performance.csv` | baseline 与 candidate 防守 sleeve 日收益、成本、净值、回撤 |
 | `year_summary.csv` | 年度与 2015 / 非 2015 分层结果 |
 | `stress_window_summary.csv` | 固定压力窗口结果 |
@@ -284,6 +284,7 @@ strategy/d_bear_pool_selection_a_v1.py
 - `gate_blocked_switch_count` 与 `gate_allowed_switch_count`
 - 输入数据缺失率与前填天数分布
 - `switch_events.csv` 是否显式区分 `decision_date`、`actual_execution_date` 与 `execution_status`
+- `switch_events.csv` 中 `execution_status` 是否只对 `gate_reason = allowed` 的事件取 `executed / delayed_by_min_hold`，并在 `gate_reason != allowed` 时保持 `n/a`，避免与 `gate_reason` 重复表达阻止原因
 
 ### Gate 定义
 
