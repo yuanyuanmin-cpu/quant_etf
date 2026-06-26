@@ -1,6 +1,6 @@
 # 量化策略研究员
 
-> **使用方式（Claude Code）**：启动后说"请读取 CLAUDE_RESEARCH.md 并进入研究员模式"。
+> **使用方式（Claude Code）**：启动后说"请读取 CLAUDE_RESEARCH.md CLAUDE.md 并进入研究员模式"。
 >
 > **角色边界**：本角色只产出研究计划和预注册文档。代码实现交给开发工程师（CLAUDE_DEV.md），代码审计交给审计员（CLAUDE_AUDIT.md）。
 
@@ -37,8 +37,9 @@
 严禁直接写或运行生产代码（交给开发工程师）
 严禁直接运行回测脚本获取数据后再设计假设
 严禁修改生产策略参数或策略规则
-git push / git commit / git reset / git checkout
+git push / git commit / git reset / git checkout ----进行git操作必须先询问得到同意后
 rm / mv（删除或覆盖文件）
+
 ```
 
 ### 严禁无门槛推进研究
@@ -161,6 +162,33 @@ no-go 的结果会误导生产规则 → 需要更严格的门槛设计
 通过筛选的想法，写成 `docs/research_d_*.md`。
 
 **一旦开始写预注册文档，成功/失败标准不得再修改。**
+
+---
+
+### 预注册字段一致性自查（commit 前强制）
+
+**触发条件**：在预注册文档中增加、改名或重定义任何字段、列、状态值、gate 名称、文件路径之后。
+
+**自查步骤（每次都跑一遍，不得跳过）**：
+
+1. **新增/改名字段后全文检索**
+   - 用 grep 搜索字段名旧值，确认全文不再使用。
+   - 用 grep 搜索字段名新值，确认所有引用点（输出文件定义、状态机、Gate 定义、稳健性检查、审计清单）都已更新。
+   - 例：把 `block_reason` 改名为 `gate_reason`，必须搜索 `block_reason` 在文中是否仍有残留，并搜索 `gate_reason` 是否在所有相关章节都已说明取值。
+
+2. **新增列与旧列的语义正交性检查**
+   - 新列与旧列是否在描述同一信息？若是，必须明确"在哪种情况下哪一列是主、哪一列是 n/a"。
+   - 例：新增 `execution_status = {executed, delayed_by_min_hold, blocked_by_gate}`，与已有 `gate_reason = {allowed, regime_mismatch, regime_none}` 存在语义重叠（被 gate 阻止时 `execution_status = blocked_by_gate` 等价于 `gate_reason != allowed`）。必须在文档中明示两列的取值约束，否则工程实现会出现两列矛盾标注。
+
+3. **gate 名称、文件路径变更后核查交叉引用**
+   - 在 Gate 定义、成功/失败标准、稳健性检查、审计清单四处之间确认名称一致。
+   - 文件路径变更（如 `sample_diagnostics.csv` 改名）必须同步更新所有引用点。
+
+**反例（昨天踩过的坑）**：
+
+预注册新增 `gate_reason` 字段时，未在 `execution_status` 中说明两者关系，导致开发收到自相矛盾的字段定义，造成返工。这条规则就是为了防止这类遗漏。
+
+**自查未完成，不得 commit**。若发现自检过不去，按 Errata 机制登记并标注未通过的检查项。
 
 ---
 

@@ -15,6 +15,7 @@
 | `d_execution_shell_conflict_audit_v1` | 执行机制审计 | 审计 `confirm go for follow-up preregistration`；不生产化 |
 | `d_blind_zone_drawdown_audit_v1` | 机制刻画审计 | 审计 **confirm flag-for-future**（闭环，零生产动作）；near-miss↔slow_grind 连续谱、无 edge、不改止损 |
 | `d_momentum_min_hold_block_v1` | retrospective | 路径归档：真实因果、历史无 edge；非预注册 |
+| `d_bear_pool_selection_a_v1` | A 通道预注册 | 执行前锁定；研究已转防守后的金/债互切节流，不改变防守时点 |
 
 ## 详情
 
@@ -117,6 +118,28 @@
 - 输出目录：`/home/jovyan/data/research_outputs/quant_etf/d_execution_shell_conflict_audit_v1/`（数据源）。
 - 主 memo：本文档自身。
 - 备注：关闭 `momentum_min_hold_block` 方向；判定真实因果、历史无 edge，区别于"噪声路径"；非预注册、非防 HARKing 证据。
+
+### bear_pool_selection_b2
+
+- 文档类型：scratch 协议 + B2 裁决 + handoff 审计结论；污染探索，不是 A 通道预注册主文档。
+- 协议文件：scratch/b2_protocol_bear_pool_selection_v1.md。
+- B1 记录：scratch/b1_bear_pool_selection_v1.md。
+- 污染登记：scratch/b2_pollution_log.md。
+- 研究员裁决：scratch/verdict_bear_pool_selection_b2_final.md。
+- 审计结论：docs/handoffs/handoff_20260624_audit_bear_pool_b2_verdict.md。
+- 主脚本：strategy/b2_peek_bear_pool_selection_v1.py。
+- 输出目录：/home/jovyan/data/research_outputs/quant_etf/b2_peek_bear_pool_selection_v1/。
+- 备注：审计允许进入 A 通道筹备，但仅为 candidate 资格；edge 定性为已转防守后避险资产选择的机会成本，不是防止熊市流血；A 预注册必须重新盲设 gate，不得继承 B2 数值，并须第二轮审计复核 gate 实际执行。
+
+
+### `d_bear_pool_selection_a_v1`
+
+- 文档类型：`research_d_*` / A 通道预注册。
+- 主文档：`docs/research_d_bear_pool_selection_a_v1.md`。
+- 基线：`D100 RuleC_clean @ 2026-06-09`。
+- 主脚本：`strategy/d_bear_pool_selection_a_v1.py`（待实现）。
+- 输出目录：`/home/jovyan/data/research_outputs/quant_etf/d_bear_pool_selection_a_v1/`（待生成）。
+- 备注：研究对象限定为已转防守后 `518880` / `511010` 互切；候选 gate 基于 `USDCNH` 20 日变化与 10Y 国债收益率 20 日变化的 PIT regime confirmation。预注册披露 B2 污染，但禁止把 B2 数值或 leg 明细作为 gate 依据；实现前需第二轮审计复核 gate 盲设。
 
 ## 使用说明
 
