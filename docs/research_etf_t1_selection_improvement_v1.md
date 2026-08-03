@@ -14,6 +14,25 @@
 本区在任何候选实现、回测或结果查看前锁定。运行后不得修改候选规则、样本、门槛或判定
 口径；若发现定义矛盾，只能追加 Errata，并在继续运行前独立提交。
 
+### Errata-1：Gate 计算口径澄清（2026-08-03，候选实现与运行前）
+
+本 Errata 不改变候选规则、样本、窗口或 G0-G6 门槛，只锁定原文未明确的计算细节：
+
+- 所有 `delta_*_pp` 均为 `(candidate - T1-corrected baseline) * 100`；
+- G1 的同池切换尝试按 decision-date 事件计数：当前实际持仓与 `raw_target_20` 均属于当前
+  mode 的同一冻结池，且二者不同；“改变 target”指 candidate target 不等于 `raw_target_20`；
+- G4 的实际同池换仓按 open-date execution 事件计数，要求换仓前后资产属于同一冻结池且
+  不同；总交易成本按每个 entry leg 的实际 entry cost 加每个 exit leg 的
+  `gross_value * cost_one_way` 求和；
+- 非 2015 样本使用现有完整路径在 `2016-01-01` 后的 NAV 切片并从切片首日归一化，不重置
+  持仓或重新启动策略；
+- 单年贡献集中度定义为各年度正 `candidate - baseline` 收益差中，最大正贡献除以正贡献总和；
+  若不存在正年度贡献，集中度 gate 直接失败；
+- G5 单独失败、且 G0-G4/G6 均通过时，结论固定为 `observe only`；若 G2、G3 或 G4 同时
+  失败，按其更高优先级直接 `no-go`；
+- 固定压力窗口回撤护栏使用窗口内 NAV 归一化后的 MDD，要求每个窗口
+  `candidate_mdd - baseline_mdd >= -1.00pp`。
+
 ## 1. 研究问题
 
 在 T+1 卖出资格更正为 `hold_days >= 1` 后，冻结策略仍以单一 20 日动量赢家决定当前市场
