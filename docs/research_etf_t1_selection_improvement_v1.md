@@ -177,12 +177,48 @@ go for independent audit review
 
 ### 基线完整性
 
-待运行后填写。
+`G0 = pass`。候选运行基于干净实现提交
+`cbb5ea42cc87f02607cff42acfbbcf9b11585bba`，对照的 immutable reference 来自干净提交
+`1bba6d51cc449ff1c6d209ae3a30c0abecfac5dd`。
+
+- baseline NAV：2774 行逐行一致，最大数值差 `1.7763568394002505e-15`；
+- baseline trade ledger：202 行逐行一致，最大数值差 `9.999054535747565e-17`；
+- 分类字段差异：0；
+- 行情文件哈希：全部一致；
+- reference provenance：`git_tree_clean=true`。
+
+正式运行只执行预注册候选 `dual_horizon_consensus_20_60_v1`，窗口固定为 `20/60`。输出目录：
+
+```text
+/home/jovyan/data/research_outputs/quant_etf/d_etf_t1_selection_improvement_v1/
+```
 
 ### Gate 结果
 
-待运行后填写。
+| Gate | 结果 | 观察值 |
+|---|---|---|
+| G0 基线完整性 | pass | NAV/trades 逐行一致，reference clean，数据哈希一致 |
+| G1 有效作用样本 | pass | 同池尝试 859，改变 target 707 |
+| G2 风险收益 | **fail** | `delta_calmar=-0.338601`，`delta_cagr_pp=+0.222070pp` |
+| G3 回撤护栏 | **fail** | `delta_mdd_pp=-8.783886pp`，最差压力窗口 `-6.076890pp` |
+| G4 机制兑现 | pass | 同池换仓 125 -> 57，下降 54.4%；总成本 6844.77 -> 5241.34 |
+| G5 时间稳健性 | **fail** | 非 2015 `delta_calmar=-0.536129`；最大正年度贡献占比 58.83% |
+| G6 角色边界 | pass | 只运行一个 20/60 候选；未改 production/execution/pool/cost |
+
+核心绩效：
+
+| 版本 | CAGR | MDD | Sharpe | Calmar | trades |
+|---|---:|---:|---:|---:|---:|
+| T1-corrected baseline | 21.5993% | -19.4172% | 1.0549 | 1.1124 | 202 |
+| 20/60 candidate | 21.8214% | -28.2011% | 0.9956 | 0.7738 | 136 |
 
 ### 结论
 
-待运行后填写：`go for independent audit review` / `observe only` / `no-go` / `invalid`。
+`no-go`。
+
+候选显著减少了同池换仓和总交易成本，且 CAGR 没有受损，但 G2 与 G3 失败：Calmar 明显
+下降，全样本 MDD 恶化 `8.78pp`，2021 固定压力窗口 MDD 恶化 `6.08pp`。G5 的非 2015
+Calmar 也失败。按预注册优先级，G2/G3 失败直接 `no-go`，不得由 G4 的机制改善补偿。
+
+本轮未调参，未运行 40/90/120 或其他变体，不授权生产、shadow、operator state、execution、
+ETF pool 或成本变更。结果待独立审计复核后归档。
