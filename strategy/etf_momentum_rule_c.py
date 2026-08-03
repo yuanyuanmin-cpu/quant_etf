@@ -105,7 +105,8 @@ def allocation_weights(target_code: str, target_ratio: float) -> dict[str, float
 def can_sell_all(open_trade: AllocationTrade | None, current_idx: int) -> bool:
     if open_trade is None:
         return True
-    return current_idx - open_trade.entry_idx >= 2
+    # A position opened on T can be exited at the next trading day's open (T+1).
+    return current_idx - open_trade.entry_idx >= 1
 
 
 def buy_allocation(

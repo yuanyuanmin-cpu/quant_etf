@@ -183,7 +183,8 @@ def choose_target(date: pd.Timestamp, market_mode: pd.Series, momentum: pd.DataF
 def can_sell(open_trade: OpenTrade | None, current_idx: int) -> bool:
     if open_trade is None:
         return True
-    return current_idx - open_trade.entry_idx >= 2
+    # A position opened on T can be exited at the next trading day's open (T+1).
+    return current_idx - open_trade.entry_idx >= 1
 
 
 def buy_position(
@@ -497,9 +498,9 @@ def save_table_png(data: pd.DataFrame, output: Path, title: str) -> None:
 def check_t1_constraint(trades: pd.DataFrame) -> None:
     if trades.empty:
         return
-    bad = trades[pd.to_numeric(trades["hold_days"], errors="coerce") < 2]
+    bad = trades[pd.to_numeric(trades["hold_days"], errors="coerce") < 1]
     if not bad.empty:
-        raise AssertionError(f"T+1 constraint violated, hold_days < 2:\n{bad.to_string(index=False)}")
+        raise AssertionError(f"T+1 constraint violated, hold_days < 1:\n{bad.to_string(index=False)}")
 
 
 def parse_args() -> argparse.Namespace:

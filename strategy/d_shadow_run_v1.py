@@ -55,11 +55,11 @@ from strategy.etf_momentum_rule_c import (
 
 
 STRATEGY_ID = "D100_RULEC_CLEAN_SHADOW_V1"
-BASELINE_ID = "D100 RuleC_clean @ 2026-06-09"
+BASELINE_ID = "D100 RuleC_clean @ 2026-06-09 / T1-corrected-v1"
 FROZEN_END_DATE = "2026-06-09"
 OVERHEAT_CHECK_ETFS_CLEAN = {"510300", "510500", "159915"}
 DEFAULT_OUTPUT_DIR = RESEARCH_OUTPUT_DIR / "d_shadow_run_v1"
-REFERENCE_ROOT = RESEARCH_OUTPUT_DIR / "d100_rulec_clean_baseline_20260609"
+REFERENCE_ROOT = RESEARCH_OUTPUT_DIR / "d100_rulec_clean_baseline_20260609_t1_corrected_v1"
 REFERENCE_NAV_PATH = REFERENCE_ROOT / "d100_rulec_clean_reference_nav_20260609.csv"
 REFERENCE_TRADES_PATH = REFERENCE_ROOT / "d100_rulec_clean_reference_trades_20260609.csv"
 DATA_SOURCE_LABEL = "tdx_processed_parquet"
@@ -637,7 +637,7 @@ def run_shadow_replay(
                 "block_reason": block_reason,
             }
 
-        next_open_t1_sell_allowed = open_trade is None or (idx + 1 - open_trade.entry_idx >= 2)
+        next_open_t1_sell_allowed = can_sell_all(open_trade, idx + 1)
         daily_rows.append(
             {
                 "date": current_date.date().isoformat(),
@@ -785,6 +785,20 @@ def git_commit() -> str:
     except Exception:
         return "UNKNOWN"
     return result.stdout.strip() or "UNKNOWN"
+
+
+def git_tree_clean() -> bool | None:
+    try:
+        result = subprocess.run(
+            ["git", "-c", f"safe.directory={PROJECT_ROOT}", "status", "--porcelain"],
+            cwd=PROJECT_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return None
+    return not bool(result.stdout.strip())
 
 
 def compare_replay_to_production(
@@ -1743,6 +1757,7 @@ def ledger_row(record: dict[str, Any]) -> dict[str, Any]:
         "market_data_date": record["market_data_date"],
         "strategy_id": record["strategy_id"],
         "git_commit": record["git_commit"],
+        "git_tree_clean": record.get("git_tree_clean"),
         "shadow_status": acceptance["shadow_status"],
         "current_holding": state.get("current_holding"),
         "last_trade_date": state.get("last_trade_date"),
@@ -1888,6 +1903,7 @@ def write_report(output_dir: Path, record: dict[str, Any]) -> Path:
         f"- 策略 ID (`strategy_id`): `{record['strategy_id']}`",
         f"- 冻结基线: `{BASELINE_ID}`",
         f"- 代码提交 (`git_commit`): `{record['git_commit']}`",
+        f"- Git 工作树干净 (`git_tree_clean`): `{record.get('git_tree_clean')}`",
         f"- Shadow 状态: `{acceptance['shadow_status']}`",
         f"- 是否允许生产动作: `{str(prod_allowed).lower()}`",
         "",
@@ -2126,6 +2142,7 @@ def main() -> None:
         "strategy_id": STRATEGY_ID,
         "baseline_id": BASELINE_ID,
         "git_commit": git_commit(),
+        "git_tree_clean": git_tree_clean(),
         "data_price_dir": str(args.price_dir),
         "output_dir": str(args.output_dir),
         "input_state": json_ready(state),
